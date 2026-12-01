@@ -88,11 +88,19 @@ inline constexpr bool is_byte_custom_float_v =
     is_custom_float_v<T> && sizeof(T) == 1;
 
 template <typename From, typename To>
-inline constexpr bool kHasByteLutFastPath =
-    !std::is_same_v<From, To> &&
-    (is_byte_custom_float_v<From> || is_intn_v<From>) &&
-    (std::is_same_v<To, float> || std::is_same_v<To, double> ||
-     std::is_same_v<To, bfloat16> || is_byte_custom_float_v<To>);
+constexpr bool CustomCastIsSafe();
+
+template <typename From, typename To>
+inline constexpr bool kHasByteLutFastPath = [] {
+  if constexpr ((is_byte_custom_float_v<From> || is_intn_v<From>) &&
+                !std::is_same_v<From, To>) {
+    // Wider exponent ranges still need to report half overflow for the input.
+    return std::is_same_v<To, float> || std::is_same_v<To, double> ||
+           std::is_same_v<To, bfloat16> || is_byte_custom_float_v<To> ||
+           (std::is_same_v<To, half> && CustomCastIsSafe<From, half>());
+  }
+  return false;
+}();
 
 template <typename From, typename To>
 inline constexpr bool kHasIntBitwiseFastPath =
