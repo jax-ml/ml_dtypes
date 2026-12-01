@@ -735,14 +735,14 @@ struct Arctanh {
 template <typename T>
 struct Deg2rad {
   T operator()(T a) {
-    static constexpr float radians_per_degree = M_PI / 180.0f;
+    static constexpr float radians_per_degree = EIGEN_PI / 180.0f;
     return T(to_system(a) * radians_per_degree);
   }
 };
 template <typename T>
 struct Rad2deg {
   T operator()(T a) {
-    static constexpr float degrees_per_radian = 180.0f / M_PI;
+    static constexpr float degrees_per_radian = 180.0f / EIGEN_PI;
     return T(to_system(a) * degrees_per_radian);
   }
 };
