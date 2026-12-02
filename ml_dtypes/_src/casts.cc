@@ -267,8 +267,14 @@ ML_DTYPES_ALWAYS_INLINE void BitwiseConvertElement(const char* src, char* dst,
 template <typename SrcT, typename DstT, DstT (*Fn)(SrcT)>
 struct BitwiseCastKernel {
   template <int kVecBytes, bool kScalable>
-  ML_DTYPES_ALWAYS_INLINE static void Run(const char* src, char* dst,
-                                          npy_intp n) {
+  ML_DTYPES_ALWAYS_INLINE static int Run(PyArrayMethod_Context* /*context*/,
+                                         char* const data[],
+                                         const npy_intp dimensions[],
+                                         const npy_intp* /*strides*/,
+                                         NpyAuxData* /*auxdata*/) {
+    const npy_intp n = dimensions[0];
+    const char* src = data[0];
+    char* dst = data[1];
     constexpr int kWidth = kVecBytes / kMaxElemBytes<SrcT, DstT>;
     if constexpr (kWidth == 0) {
       for (npy_intp i = 0; i < n; ++i) {
@@ -285,6 +291,7 @@ struct BitwiseCastKernel {
         BitwiseConvertElement<SrcT, DstT, Fn>(src, dst, i);
       }
     }
+    return 0;
   }
 };
 
@@ -340,36 +347,19 @@ struct BitwiseCastTraits<From, To,
 };
 
 template <typename From, typename To>
-inline constexpr bool kHasContiguousFastPath =
-    BitwiseCastTraits<From, To>::kSupported || kHasByteLutFastPath<From, To>;
-
-// Bitwise and LUT casts never raise floating-point exceptions.
-template <typename From, typename To>
 inline constexpr bool kIsBitwiseNoFpErrorCast =
     BitwiseCastTraits<From, To>::kSupported || kHasByteLutFastPath<From, To>;
 
-// NumPy `NPY_METH_contiguous_loop` entry point for casts with a vectorized
-// bitwise or lookup-table fast path. Runs without holding the Python GIL.
+// NumPy `NPY_METH_contiguous_loop` entry point for casts with a lookup-table
+// fast path. Runs without holding the Python GIL.
 template <typename From, typename To>
-int ContiguousCastLoop(PyArrayMethod_Context* /*context*/, char* const data[],
-                       const npy_intp dimensions[], const npy_intp* /*strides*/,
-                       NpyAuxData* /*auxdata*/) {
-  const npy_intp n = dimensions[0];
-  if constexpr (BitwiseCastTraits<From, To>::kSupported) {
-    using Traits = BitwiseCastTraits<From, To>;
-    using Kernel = BitwiseCastKernel<typename Traits::SrcBits,
-                                     typename Traits::DstBits, Traits::kFn>;
-    SelectSimdFn<Kernel, void(const char*, char*, npy_intp)>()(data[0], data[1],
-                                                               n);
-  } else if constexpr (kHasByteLutFastPath<From, To>) {
-    CastByteTypeViaLutContiguous<From, To>(
-        reinterpret_cast<const uint8_t*>(data[0]),
-        reinterpret_cast<To*>(data[1]), n);
-  } else {
-    static_assert(BitwiseCastTraits<From, To>::kSupported ||
-                      kHasByteLutFastPath<From, To>,
-                  "Missing contiguous fast path implementation");
-  }
+int ContiguousLutCastLoop(PyArrayMethod_Context* /*context*/,
+                          char* const data[], const npy_intp dimensions[],
+                          const npy_intp* /*strides*/,
+                          NpyAuxData* /*auxdata*/) {
+  CastByteTypeViaLutContiguous<From, To>(
+      reinterpret_cast<const uint8_t*>(data[0]), reinterpret_cast<To*>(data[1]),
+      dimensions[0]);
   return 0;
 }
 
@@ -579,6 +569,26 @@ int CastLoop(PyArrayMethod_Context* /*context*/, char* const data[],
   return 0;
 }
 
+template <typename From, typename To>
+int BitwiseCastGetLoop(PyArrayMethod_Context* /*context*/, int aligned,
+                       int /*move_references*/, const npy_intp* strides,
+                       PyArrayMethod_StridedLoop** out_loop,
+                       NpyAuxData** out_transferdata,
+                       NPY_ARRAYMETHOD_FLAGS* flags) {
+  using Traits = BitwiseCastTraits<From, To>;
+  using Kernel = BitwiseCastKernel<typename Traits::SrcBits,
+                                   typename Traits::DstBits, Traits::kFn>;
+  *out_transferdata = nullptr;
+  *flags = CastMethodFlags<From, To>();
+  if (aligned && strides[0] == static_cast<npy_intp>(sizeof(From)) &&
+      strides[1] == static_cast<npy_intp>(sizeof(To))) {
+    *out_loop = SelectSimdFn<Kernel, PyArrayMethod_StridedLoop>();
+  } else {
+    *out_loop = &CastLoop<From, To>;
+  }
+  return 0;
+}
+
 // Emits `ComplexWarning` once during cast setup (while the GIL is held) so the
 // inner `CastLoop` runs without `NPY_METH_REQUIRES_PYAPI` and does not repeat
 // the warning across chunked or multi-dimensional iterations.
@@ -732,10 +742,13 @@ void AddCast(CastSpecList& list, const char* name, PyArray_DTypeMeta* from,
   if constexpr (kWarnComplexToReal<From, To>) {
     list.Add(name, from, to, CastingLevel<From, To>(),
              CastMethodFlags<From, To>(), &ComplexToRealGetLoop<From, To>);
-  } else if constexpr (kHasContiguousFastPath<From, To>) {
+  } else if constexpr (BitwiseCastTraits<From, To>::kSupported) {
+    list.Add(name, from, to, CastingLevel<From, To>(),
+             CastMethodFlags<From, To>(), &BitwiseCastGetLoop<From, To>);
+  } else if constexpr (kHasByteLutFastPath<From, To>) {
     list.Add(name, from, to, CastingLevel<From, To>(),
              CastMethodFlags<From, To>(), &CastLoop<From, To>,
-             &ContiguousCastLoop<From, To>);
+             &ContiguousLutCastLoop<From, To>);
   } else {
     list.Add(name, from, to, CastingLevel<From, To>(),
              CastMethodFlags<From, To>(), &CastLoop<From, To>);

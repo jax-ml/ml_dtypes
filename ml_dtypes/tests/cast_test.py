@@ -371,6 +371,80 @@ def test_scalar_fill_preserves_bits(dtype, layout):
     np.testing.assert_array_equal(storage, expected)
 
 
+@pytest.mark.parametrize("dtype", CUSTOM_DTYPES, ids=lambda t: t.__name__)
+def test_masked_and_overlap_within_dtype_ops(dtype):
+  dt = np.dtype(dtype)
+  uint_dt = {1: np.uint8, 2: np.uint16, 4: np.uint32}[dt.itemsize]
+  rng = np.random.default_rng(0)
+  n = 131
+  # Pattern exercises single-element runs, short runs, and empty runs.
+  mask = rng.random(n) < 0.5
+  raw_src = rng.integers(0, np.iinfo(uint_dt).max, size=n, dtype=uint_dt)
+  raw_dst = rng.integers(0, np.iinfo(uint_dt).max, size=n, dtype=uint_dt)
+  src = raw_src.view(dt)
+  # Boolean-mask read.
+  np.testing.assert_array_equal(src[mask].view(uint_dt), raw_src[mask])
+
+  # Boolean-mask scalar fill (0, -0.0 when representable, non-zero upper bytes).
+  fill_values = [0, {1: 0x5A, 2: 0x1234, 4: 0x12345678}[dt.itemsize]]
+  if dtype not in CUSTOM_INTS and dtype is not ml_dtypes.float8_e8m0fnu:
+    fill_values.append(int(np.asarray(dtype(-0.0)).view(uint_dt)))
+  for raw in fill_values:
+    dst = raw_dst.copy().view(dt)
+    expected = raw_dst.copy()
+    scalar = np.asarray(raw, dtype=uint_dt).view(dt).item()
+    dst[mask] = scalar
+    expected[mask] = int(np.asarray(scalar, dtype=dt).view(uint_dt))
+    np.testing.assert_array_equal(dst.view(uint_dt), expected)
+
+  # Masked copyto.
+  dst = raw_dst.copy().view(dt)
+  expected = raw_dst.copy()
+  np.copyto(dst, src, where=mask)
+  np.copyto(expected, raw_src, where=mask)
+  np.testing.assert_array_equal(dst.view(uint_dt), expected)
+
+  # Overlapping contiguous shift (both directions).
+  shifted = raw_src.copy().view(dt)
+  expected_shift = raw_src.copy()
+  shifted[:-1] = shifted[1:]
+  expected_shift[:-1] = expected_shift[1:]
+  np.testing.assert_array_equal(shifted.view(uint_dt), expected_shift)
+
+  shifted = raw_src.copy().view(dt)
+  expected_shift = raw_src.copy()
+  shifted[1:] = shifted[:-1]
+  expected_shift[1:] = expected_shift[:-1]
+  np.testing.assert_array_equal(shifted.view(uint_dt), expected_shift)
+
+  # 2-D transposed copy.
+  mat_raw = raw_src[:96].reshape(8, 12)
+  np.testing.assert_array_equal(
+      mat_raw.view(dt).T.copy().view(uint_dt), mat_raw.T.copy()
+  )
+
+
+@pytest.mark.parametrize(
+    "src_dtype,dst_dtype",
+    [
+        (ml_dtypes.bfloat16, np.float32),
+        (np.float32, ml_dtypes.bfloat16),
+        (np.float32, ml_dtypes.float8_e4m3fn),
+        (np.int32, ml_dtypes.int4),
+    ],
+)
+def test_masked_simd_cross_dtype_cast(src_dtype, dst_dtype):
+  rng = np.random.default_rng(1)
+  n = 131
+  mask = rng.random(n) < 0.5
+  src = (np.arange(n, dtype=np.int32) - n // 2).astype(src_dtype)
+  init = np.full(n, 3, dtype=dst_dtype)
+  dst = init.copy()
+  np.copyto(dst, src, where=mask)
+  expected = np.where(mask, src.astype(dst_dtype), init)
+  np.testing.assert_array_equal(dst, expected)
+
+
 @pytest.mark.parametrize(
     "dtype",
     [

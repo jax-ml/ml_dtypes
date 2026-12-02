@@ -131,7 +131,22 @@ inline PyArray_Descr* DefaultDescr(PyArray_DTypeMeta* cls) {
 template <typename Bits>
 struct FillContiguousKernel {
   template <int kVecBytes, bool kScalable>
-  ML_DTYPES_ALWAYS_INLINE static void Run(char* dst, Bits bits, npy_intp n) {
+  ML_DTYPES_ALWAYS_INLINE static int Run(PyArrayMethod_Context* /*context*/,
+                                         char* const data[],
+                                         const npy_intp dimensions[],
+                                         const npy_intp* /*strides*/,
+                                         NpyAuxData* /*auxdata*/) {
+    const npy_intp n = dimensions[0];
+    if (n <= 0) {
+      return 0;
+    }
+    char* dst = data[1];
+    Bits bits;
+    std::memcpy(&bits, data[0], sizeof(bits));
+    if (bits == 0 && n >= 64) {
+      std::memset(dst, 0, static_cast<size_t>(n) * sizeof(bits));
+      return 0;
+    }
     constexpr int kWidth = kVecBytes / sizeof(Bits);
     if constexpr (kWidth == 0) {
       for (npy_intp i = 0; i < n; ++i) {
@@ -148,8 +163,91 @@ struct FillContiguousKernel {
         std::memcpy(dst + i * sizeof(Bits), &bits, sizeof(Bits));
       }
     }
+    return 0;
   }
 };
+
+template <typename Bits>
+inline PyArrayMethod_StridedLoop* SelectFillContiguousLoop() {
+  return SelectSimdFn<FillContiguousKernel<Bits>, PyArrayMethod_StridedLoop>();
+}
+
+inline int ContiguousFillByteMethodLoop(PyArrayMethod_Context* /*context*/,
+                                        char* const data[],
+                                        const npy_intp dimensions[],
+                                        const npy_intp* /*strides*/,
+                                        NpyAuxData* /*auxdata*/) {
+  const npy_intp n = dimensions[0];
+  if (n <= 0) {
+    return 0;
+  }
+  const unsigned char byte = static_cast<unsigned char>(data[0][0]);
+  if (n == 1) {
+    data[1][0] = static_cast<char>(byte);
+  } else {
+    std::memset(data[1], byte, static_cast<size_t>(n));
+  }
+  return 0;
+}
+
+template <typename Bits>
+inline int ContiguousCopyMethodLoop(PyArrayMethod_Context* /*context*/,
+                                    char* const data[],
+                                    const npy_intp dimensions[],
+                                    const npy_intp* /*strides*/,
+                                    NpyAuxData* /*auxdata*/) {
+  const npy_intp n = dimensions[0];
+  if (n <= 0) {
+    return 0;
+  }
+  if (n == 1) {
+    Bits v;
+    std::memcpy(&v, data[0], sizeof(v));
+    std::memcpy(data[1], &v, sizeof(v));
+  } else {
+    std::memmove(data[1], data[0], static_cast<size_t>(n) * sizeof(Bits));
+  }
+  return 0;
+}
+
+template <typename Bits>
+inline int StridedFillMethodLoop(PyArrayMethod_Context* /*context*/,
+                                 char* const data[],
+                                 const npy_intp dimensions[],
+                                 const npy_intp strides[],
+                                 NpyAuxData* /*auxdata*/) {
+  const npy_intp n = dimensions[0];
+  if (n <= 0) {
+    return 0;
+  }
+  Bits bits;
+  std::memcpy(&bits, data[0], sizeof(bits));
+  char* dst = data[1];
+  const npy_intp dstride = strides[1];
+  for (npy_intp i = 0; i < n; ++i) {
+    std::memcpy(dst + dstride * i, &bits, sizeof(bits));
+  }
+  return 0;
+}
+
+template <typename Bits>
+inline int StridedCopyMethodLoop(PyArrayMethod_Context* /*context*/,
+                                 char* const data[],
+                                 const npy_intp dimensions[],
+                                 const npy_intp strides[],
+                                 NpyAuxData* /*auxdata*/) {
+  const npy_intp n = dimensions[0];
+  const char* src = data[0];
+  char* dst = data[1];
+  const npy_intp sstride = strides[0];
+  const npy_intp dstride = strides[1];
+  for (npy_intp i = 0; i < n; ++i) {
+    Bits v;
+    std::memcpy(&v, src + sstride * i, sizeof(v));
+    std::memcpy(dst + dstride * i, &v, sizeof(v));
+  }
+  return 0;
+}
 
 // Fills `n` elements at `dst` (with byte stride `dstride`) from the single
 // element at `src`. Uses `memset` for 1-byte types and all-zero bit patterns
@@ -166,26 +264,25 @@ inline void FillStrided(char* dst, npy_intp dstride, const char* src,
   using Bits = std::conditional_t<
       sizeof(T) == 1, uint8_t,
       std::conditional_t<sizeof(T) == 2, uint16_t, uint32_t>>;
-  Bits bits;
-  std::memcpy(&bits, src, sizeof(bits));
   if (dstride == sizeof(T)) {
     if constexpr (sizeof(T) == 1) {
-      std::memset(dst, bits, static_cast<size_t>(n));
-    } else if (bits == 0) {
-      std::memset(dst, 0, static_cast<size_t>(n) * sizeof(bits));
+      std::memset(dst, static_cast<unsigned char>(*src),
+                  static_cast<size_t>(n));
     } else {
-      SelectSimdFn<FillContiguousKernel<Bits>, void(char*, Bits, npy_intp)>()(
-          dst, bits, n);
+      char* args[2] = {const_cast<char*>(src), dst};
+      SelectFillContiguousLoop<Bits>()(nullptr, args, &n, nullptr, nullptr);
     }
     return;
   }
+  Bits bits;
+  std::memcpy(&bits, src, sizeof(bits));
   for (npy_intp i = 0; i < n; ++i) {
     std::memcpy(dst + dstride * i, &bits, sizeof(bits));
   }
 }
 
 // Copies values using the legacy copy/swap loop.
-static int WithinDTypeCastLoop(PyArrayMethod_Context* context,
+inline int WithinDTypeCastLoop(PyArrayMethod_Context* context,
                                char* const data[], const npy_intp dimensions[],
                                const npy_intp strides[],
                                NpyAuxData* /*auxdata*/) {
@@ -194,6 +291,61 @@ static int WithinDTypeCastLoop(PyArrayMethod_Context* context,
   PyArray_ArrFuncs* funcs = PyDataType_GetArrFuncs(context->descriptors[0]);
   funcs->copyswapn(data[1], strides[1], data[0], strides[0], dimensions[0],
                    swap, nullptr);
+  return 0;
+}
+
+template <typename Bits>
+inline PyArrayMethod_StridedLoop* SelectWithinDTypeLoop(
+    const npy_intp* strides) {
+  constexpr npy_intp kSize = static_cast<npy_intp>(sizeof(Bits));
+  if (strides[1] == kSize) {
+    if (strides[0] == kSize) {
+      return &ContiguousCopyMethodLoop<Bits>;
+    }
+    if (strides[0] == 0) {
+      if constexpr (sizeof(Bits) == 1) {
+        return &ContiguousFillByteMethodLoop;
+      } else {
+        return SelectFillContiguousLoop<Bits>();
+      }
+    }
+  }
+  if (strides[0] == 0) {
+    return &StridedFillMethodLoop<Bits>;
+  }
+  if (strides[0] != NPY_MAX_INTP && strides[1] != NPY_MAX_INTP) {
+    return &StridedCopyMethodLoop<Bits>;
+  }
+  return &WithinDTypeCastLoop;
+}
+
+// Selects a specialized within-dtype loop once per array operation, avoiding
+// per-chunk swap checks, `copyswapn` indirection, and SIMD target dispatch.
+inline int WithinDTypeGetLoop(PyArrayMethod_Context* context, int /*aligned*/,
+                              int /*move_references*/, const npy_intp* strides,
+                              PyArrayMethod_StridedLoop** out_loop,
+                              NpyAuxData** out_transferdata,
+                              NPY_ARRAYMETHOD_FLAGS* flags) {
+  *out_transferdata = nullptr;
+  *flags = NPY_METH_NO_FLOATINGPOINT_ERRORS;
+  const bool swap = PyDataType_ISNOTSWAPPED(context->descriptors[0]) !=
+                    PyDataType_ISNOTSWAPPED(context->descriptors[1]);
+  if (!swap) {
+    switch (context->descriptors[0]->elsize) {
+      case 1:
+        *out_loop = SelectWithinDTypeLoop<uint8_t>(strides);
+        return 0;
+      case 2:
+        *out_loop = SelectWithinDTypeLoop<uint16_t>(strides);
+        return 0;
+      case 4:
+        *out_loop = SelectWithinDTypeLoop<uint32_t>(strides);
+        return 0;
+      default:
+        break;
+    }
+  }
+  *out_loop = &WithinDTypeCastLoop;
   return 0;
 }
 
@@ -230,9 +382,7 @@ inline int InitDTypeFromSlots(
   PyType_Slot self_cast_slots[] = {
       {NPY_METH_resolve_descriptors,
        reinterpret_cast<void*>(WithinDTypeCastResolve)},
-      {NPY_METH_strided_loop, reinterpret_cast<void*>(WithinDTypeCastLoop)},
-      {NPY_METH_unaligned_strided_loop,
-       reinterpret_cast<void*>(WithinDTypeCastLoop)},
+      {NPY_METH_get_loop, reinterpret_cast<void*>(WithinDTypeGetLoop)},
       {0, nullptr}};
   PyArrayMethod_Spec self_cast_spec;
   self_cast_spec.name = "within_dtype_cast";
