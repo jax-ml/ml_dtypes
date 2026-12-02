@@ -341,6 +341,36 @@ def test_self_cast_copy_and_byte_swap(dtype, layout):
       np.testing.assert_array_equal(target.astype(np.complex64), values)
 
 
+@pytest.mark.parametrize("dtype", CUSTOM_DTYPES, ids=lambda t: t.__name__)
+@pytest.mark.parametrize(
+    "layout", ["contiguous", "strided", "reversed", "unaligned"]
+)
+def test_scalar_fill_preserves_bits(dtype, layout):
+  dt = np.dtype(dtype)
+  uint_dt = {1: np.uint8, 2: np.uint16, 4: np.uint32}[dt.itemsize]
+  raw_values = [0, 1, {1: 0x5A, 2: 0x1234, 4: 0x12345678}[dt.itemsize]]
+  if dtype not in CUSTOM_INTS and dtype is not ml_dtypes.float8_e8m0fnu:
+    # Include -0.0 bit pattern to ensure zero-fill checks raw bits.
+    raw_values.append(int(np.asarray(dtype(-0.0)).view(uint_dt)))
+  stride = {"strided": 2, "reversed": -2}.get(layout, 1) * dt.itemsize
+  offset = int(layout == "unaligned")
+  n = 65  # > 32 to cover full 64-byte AVX-512 iterations plus tail for 2-byte.
+  storage = np.full((2 * n + 1) * dt.itemsize + 1, 0xA5, dtype=np.uint8)
+  expected = np.full_like(storage, 0xA5)
+  start = offset + ((n - 1) * abs(stride) if stride < 0 else 0)
+  arr = np.ndarray(
+      (n,), dtype=dt, buffer=storage, offset=start, strides=(stride,)
+  )
+  expected_view = np.ndarray(
+      (n,), dtype=uint_dt, buffer=expected, offset=start, strides=(stride,)
+  )
+  for raw in raw_values:
+    scalar = np.asarray(raw, dtype=uint_dt).view(dt).item()
+    arr[:] = scalar
+    expected_view[:] = int(np.asarray(scalar, dtype=dt).view(uint_dt))
+    np.testing.assert_array_equal(storage, expected)
+
+
 @pytest.mark.parametrize(
     "dtype",
     [

@@ -12,13 +12,24 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Benchmarks for ml_dtypes cross-dtype casts."""
+"""Benchmarks for ml_dtypes casts, scalar fills, padding, and copies."""
 
 import google_benchmark
 import ml_dtypes
 import numpy as np
 
 _SIZES = (1 << 14, 1 << 24)
+
+_FILL_DTYPES = (
+    ("bf16", ml_dtypes.bfloat16),
+    ("e4m3fn", ml_dtypes.float8_e4m3fn),
+    ("int4", ml_dtypes.int4),
+    ("complex32", ml_dtypes.complex32),
+    ("u8", np.uint8),
+    ("u16", np.uint16),
+    ("f16", np.float16),
+    ("u32", np.uint32),
+)
 
 _CAST_PAIRS = (
     ("bf16_to_f32", ml_dtypes.bfloat16, np.float32),
@@ -60,15 +71,55 @@ def _make_cast_benchmark(src_dtype, dst_dtype, *, strided: bool):
   return _bench
 
 
+def _make_fill_benchmark(dtype, value):
+  def _bench(state):
+    n = state.range(0)
+    dst = np.empty(n, dtype=dtype)
+    scalar = dtype(value)
+    dst[:] = scalar
+    while state:
+      dst[:] = scalar
+    state.items_processed = state.iterations * n
+    state.bytes_processed = state.iterations * n * dst.dtype.itemsize
+
+  return _bench
+
+
+def _make_pad_zero_benchmark(dtype):
+  def _bench(state):
+    n = state.range(0)
+    half = n // 2
+    pad_width = n - half
+    src = np.ones(half, dtype=dtype)
+    np.pad(src, (0, pad_width), mode="constant", constant_values=0)
+    while state:
+      np.pad(src, (0, pad_width), mode="constant", constant_values=0)
+    state.items_processed = state.iterations * n
+    state.bytes_processed = state.iterations * (half + n) * src.dtype.itemsize
+
+  return _bench
+
+
+def _register(fn, name: str):
+  fn = google_benchmark.option.unit(google_benchmark.kMillisecond)(fn)
+  fn = google_benchmark.option.arg_names(["n"])(fn)
+  for size in _SIZES:
+    fn = google_benchmark.option.arg(size)(fn)
+  google_benchmark.register(fn, name=name)
+
+
 def _register_benchmarks():
   for name, src_dtype, dst_dtype in _CAST_PAIRS:
     for strided, suffix in ((False, ""), (True, "_strided")):
-      fn = _make_cast_benchmark(src_dtype, dst_dtype, strided=strided)
-      fn = google_benchmark.option.unit(google_benchmark.kMillisecond)(fn)
-      fn = google_benchmark.option.arg_names(["n"])(fn)
-      for size in _SIZES:
-        fn = google_benchmark.option.arg(size)(fn)
-      google_benchmark.register(fn, name=f"cast_{name}{suffix}")
+      _register(
+          _make_cast_benchmark(src_dtype, dst_dtype, strided=strided),
+          f"cast_{name}{suffix}",
+      )
+  for name, dtype in _FILL_DTYPES:
+    _register(_make_fill_benchmark(dtype, 0), f"fill_zero_{name}")
+    _register(_make_fill_benchmark(dtype, 1), f"fill_nonzero_{name}")
+    _register(_make_pad_zero_benchmark(dtype), f"pad_zero_{name}")
+    _register(_make_cast_benchmark(dtype, dtype, strided=False), f"copy_{name}")
 
 
 _register_benchmarks()

@@ -20,11 +20,16 @@ limitations under the License.
 
 #include <Python.h>
 
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <type_traits>
 #include <vector>
 
 // clang-format off
 #include "ml_dtypes/_src/numpy.h"  // NOLINT (must precede numpy/*)
 // clang-format on
+#include "ml_dtypes/_src/common.h"
 
 #include "numpy/arrayobject.h"
 #include "numpy/dtype_api.h"
@@ -122,6 +127,62 @@ inline PyArray_Descr* DefaultDescr(PyArray_DTypeMeta* cls) {
 }
 
 // Within-dtype casts.
+
+template <typename Bits>
+struct FillContiguousKernel {
+  template <int kVecBytes, bool kScalable>
+  ML_DTYPES_ALWAYS_INLINE static void Run(char* dst, Bits bits, npy_intp n) {
+    constexpr int kWidth = kVecBytes / sizeof(Bits);
+    if constexpr (kWidth == 0) {
+      for (npy_intp i = 0; i < n; ++i) {
+        std::memcpy(dst + i * sizeof(Bits), &bits, sizeof(Bits));
+      }
+    } else if constexpr (kScalable) {
+      ML_DTYPES_VECTORIZE_WIDTH_SCALABLE(kWidth)
+      for (npy_intp i = 0; i < n; ++i) {
+        std::memcpy(dst + i * sizeof(Bits), &bits, sizeof(Bits));
+      }
+    } else {
+      ML_DTYPES_VECTORIZE_WIDTH(kWidth)
+      for (npy_intp i = 0; i < n; ++i) {
+        std::memcpy(dst + i * sizeof(Bits), &bits, sizeof(Bits));
+      }
+    }
+  }
+};
+
+// Fills `n` elements at `dst` (with byte stride `dstride`) from the single
+// element at `src`. Uses `memset` for 1-byte types and all-zero bit patterns
+// (preserving `-0.0`), runtime-dispatched SIMD loops for contiguous 2/4-byte
+// fills, and hoists the scalar load out of strided loops.
+template <typename T>
+inline void FillStrided(char* dst, npy_intp dstride, const char* src,
+                        npy_intp n) {
+  static_assert(sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4,
+                "Unsupported element size");
+  if (n <= 0) {
+    return;
+  }
+  using Bits = std::conditional_t<
+      sizeof(T) == 1, uint8_t,
+      std::conditional_t<sizeof(T) == 2, uint16_t, uint32_t>>;
+  Bits bits;
+  std::memcpy(&bits, src, sizeof(bits));
+  if (dstride == sizeof(T)) {
+    if constexpr (sizeof(T) == 1) {
+      std::memset(dst, bits, static_cast<size_t>(n));
+    } else if (bits == 0) {
+      std::memset(dst, 0, static_cast<size_t>(n) * sizeof(bits));
+    } else {
+      SelectSimdFn<FillContiguousKernel<Bits>, void(char*, Bits, npy_intp)>()(
+          dst, bits, n);
+    }
+    return;
+  }
+  for (npy_intp i = 0; i < n; ++i) {
+    std::memcpy(dst + dstride * i, &bits, sizeof(bits));
+  }
+}
 
 // Copies values using the legacy copy/swap loop.
 static int WithinDTypeCastLoop(PyArrayMethod_Context* context,

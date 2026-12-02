@@ -54,24 +54,6 @@ limitations under the License.
 #include "ml_dtypes/_src/ints.h"
 #include "ml_dtypes/_src/numpy.h"
 
-#if defined(__GNUC__) || defined(__clang__)
-#define ML_DTYPES_ALWAYS_INLINE __attribute__((always_inline)) inline
-#else
-#define ML_DTYPES_ALWAYS_INLINE inline
-#endif
-
-// Clang's `#pragma clang loop` turns failed optimization hints into
-// `-Wpass-failed` warnings (errors under `-Werror`). Skip the hints in
-// non-optimized, size-optimized (`-Os`), and sanitizer builds.
-#if defined(__clang__) && defined(__OPTIMIZE__) &&                \
-    !defined(__OPTIMIZE_SIZE__) && !defined(ADDRESS_SANITIZER) && \
-    !defined(MEMORY_SANITIZER) && !defined(THREAD_SANITIZER) &&   \
-    !defined(UNDEFINED_BEHAVIOR_SANITIZER) && !defined(HWADDRESS_SANITIZER)
-#define ML_DTYPES_HAS_CLANG_LOOP_PRAGMAS 1
-#else
-#define ML_DTYPES_HAS_CLANG_LOOP_PRAGMAS 0
-#endif
-
 namespace ml_dtypes {
 namespace {
 
@@ -267,29 +249,6 @@ IntBitsToIntBits(typename IntBitCastTypes<From, To>::SrcBits in) {
   }
 }
 
-// Runtime-dispatched SIMD targets in priority order:
-//   X(Name, TargetAttr, VecBytes, Scalable, ProbeExpr)
-inline bool InitCpuDispatch() {
-#if defined(__GNUC__) && !defined(__clang__) && defined(__x86_64__)
-  __builtin_cpu_init();
-#endif
-  return true;
-}
-#define ML_DTYPES_CPU_SUPPORTS(feature) \
-  (InitCpuDispatch() && __builtin_cpu_supports(feature))
-
-#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
-#define ML_DTYPES_DISPATCH_TARGETS(X)                                \
-  X(Avx512, "avx512f", 64, false, ML_DTYPES_CPU_SUPPORTS("avx512f")) \
-  X(Avx2, "avx2", 32, false, ML_DTYPES_CPU_SUPPORTS("avx2"))
-#elif defined(__aarch64__) && defined(__clang__) && !defined(__APPLE__) && \
-    __clang_major__ >= 19
-#define ML_DTYPES_DISPATCH_TARGETS(X) \
-  X(Sve, "+sve", 16, true, ML_DTYPES_CPU_SUPPORTS("sve"))
-#else
-#define ML_DTYPES_DISPATCH_TARGETS(X)
-#endif
-
 template <typename SrcT, typename DstT>
 inline constexpr int kMaxElemBytes = sizeof(SrcT) > sizeof(DstT) ? sizeof(SrcT)
                                                                  : sizeof(DstT);
@@ -305,86 +264,29 @@ ML_DTYPES_ALWAYS_INLINE void BitwiseConvertElement(const char* src, char* dst,
   std::memcpy(dst + i * sizeof(DstT), &out, sizeof(DstT));
 }
 
-#if ML_DTYPES_HAS_CLANG_LOOP_PRAGMAS
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wpass-failed"
-#endif
-// Contiguous elementwise loop over `Fn`. Explicit `vectorize_width` hints on
-// Clang override default vector-width caps (such as `-mprefer-vector-width`)
-// and opt into scalable SVE vectors on AArch64.
-template <typename SrcT, typename DstT, DstT (*Fn)(SrcT), int kVecBytes,
-          bool kScalable>
-struct BitwiseContiguousLoop {
-  ML_DTYPES_ALWAYS_INLINE void operator()(const char* src, char* dst,
-                                          npy_intp n) const {
-#if ML_DTYPES_HAS_CLANG_LOOP_PRAGMAS
-#pragma clang loop vectorize_width(kVecBytes / kMaxElemBytes<SrcT, DstT>)
-#endif
-    for (npy_intp i = 0; i < n; ++i) {
-      BitwiseConvertElement<SrcT, DstT, Fn>(src, dst, i);
+template <typename SrcT, typename DstT, DstT (*Fn)(SrcT)>
+struct BitwiseCastKernel {
+  template <int kVecBytes, bool kScalable>
+  ML_DTYPES_ALWAYS_INLINE static void Run(const char* src, char* dst,
+                                          npy_intp n) {
+    constexpr int kWidth = kVecBytes / kMaxElemBytes<SrcT, DstT>;
+    if constexpr (kWidth == 0) {
+      for (npy_intp i = 0; i < n; ++i) {
+        BitwiseConvertElement<SrcT, DstT, Fn>(src, dst, i);
+      }
+    } else if constexpr (kScalable) {
+      ML_DTYPES_VECTORIZE_WIDTH_SCALABLE(kWidth)
+      for (npy_intp i = 0; i < n; ++i) {
+        BitwiseConvertElement<SrcT, DstT, Fn>(src, dst, i);
+      }
+    } else {
+      ML_DTYPES_VECTORIZE_WIDTH(kWidth)
+      for (npy_intp i = 0; i < n; ++i) {
+        BitwiseConvertElement<SrcT, DstT, Fn>(src, dst, i);
+      }
     }
   }
 };
-
-template <typename SrcT, typename DstT, DstT (*Fn)(SrcT), int kVecBytes>
-struct BitwiseContiguousLoop<SrcT, DstT, Fn, kVecBytes, /*kScalable=*/true> {
-  ML_DTYPES_ALWAYS_INLINE void operator()(const char* src, char* dst,
-                                          npy_intp n) const {
-#if ML_DTYPES_HAS_CLANG_LOOP_PRAGMAS
-#pragma clang loop vectorize_width(kVecBytes / kMaxElemBytes<SrcT, DstT>, \
-                                   scalable)
-#endif
-    for (npy_intp i = 0; i < n; ++i) {
-      BitwiseConvertElement<SrcT, DstT, Fn>(src, dst, i);
-    }
-  }
-};
-
-template <typename SrcT, typename DstT, DstT (*Fn)(SrcT)>
-struct BitwiseContiguousLoop<SrcT, DstT, Fn, /*kVecBytes=*/0,
-                             /*kScalable=*/false> {
-  ML_DTYPES_ALWAYS_INLINE void operator()(const char* src, char* dst,
-                                          npy_intp n) const {
-    for (npy_intp i = 0; i < n; ++i) {
-      BitwiseConvertElement<SrcT, DstT, Fn>(src, dst, i);
-    }
-  }
-};
-
-template <typename SrcT, typename DstT, DstT (*Fn)(SrcT)>
-inline void RunContiguousDefault(const char* src, char* dst, npy_intp n) {
-  BitwiseContiguousLoop<SrcT, DstT, Fn, /*kVecBytes=*/0,
-                        /*kScalable=*/false>{}(src, dst, n);
-}
-
-#define ML_DTYPES_DEFINE_RUNNER(Name, TargetAttr, VecBytes, Scalable, Probe)  \
-  template <typename SrcT, typename DstT, DstT (*Fn)(SrcT)>                   \
-  __attribute__((target(TargetAttr), noinline)) static void                   \
-  RunContiguous##Name(const char* src, char* dst, npy_intp n) {               \
-    BitwiseContiguousLoop<SrcT, DstT, Fn, VecBytes, Scalable>{}(src, dst, n); \
-  }
-ML_DTYPES_DISPATCH_TARGETS(ML_DTYPES_DEFINE_RUNNER)
-#undef ML_DTYPES_DEFINE_RUNNER
-#if ML_DTYPES_HAS_CLANG_LOOP_PRAGMAS
-#pragma clang diagnostic pop
-#endif
-
-// Dispatches a contiguous bitwise loop to the highest-priority SIMD target
-// supported by the current CPU, caching the selected function pointer once.
-template <typename SrcT, typename DstT, DstT (*Fn)(SrcT)>
-inline void DispatchContiguous(const char* src, char* dst, npy_intp n) {
-  using LoopFn = void (*)(const char*, char*, npy_intp);
-  static const LoopFn kFn = []() -> LoopFn {
-#define ML_DTYPES_TRY_TARGET(Name, TargetAttr, VecBytes, Scalable, Probe) \
-  if (Probe) {                                                            \
-    return &RunContiguous##Name<SrcT, DstT, Fn>;                          \
-  }
-    ML_DTYPES_DISPATCH_TARGETS(ML_DTYPES_TRY_TARGET)
-#undef ML_DTYPES_TRY_TARGET
-    return &RunContiguousDefault<SrcT, DstT, Fn>;
-  }();
-  kFn(src, dst, n);
-}
 
 // Maps a `(From, To)` pair with a branchless bitwise fast path to its raw
 // integer bit types and element conversion function (used by both contiguous
@@ -455,8 +357,10 @@ int ContiguousCastLoop(PyArrayMethod_Context* /*context*/, char* const data[],
   const npy_intp n = dimensions[0];
   if constexpr (BitwiseCastTraits<From, To>::kSupported) {
     using Traits = BitwiseCastTraits<From, To>;
-    DispatchContiguous<typename Traits::SrcBits, typename Traits::DstBits,
-                       Traits::kFn>(data[0], data[1], n);
+    using Kernel = BitwiseCastKernel<typename Traits::SrcBits,
+                                     typename Traits::DstBits, Traits::kFn>;
+    SelectSimdFn<Kernel, void(const char*, char*, npy_intp)>()(data[0], data[1],
+                                                               n);
   } else if constexpr (kHasByteLutFastPath<From, To>) {
     CastByteTypeViaLutContiguous<From, To>(
         reinterpret_cast<const uint8_t*>(data[0]),

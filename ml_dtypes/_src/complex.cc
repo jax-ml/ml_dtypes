@@ -805,6 +805,8 @@ void NPyCustomComplex_CopySwapN(void* dstv, npy_intp dstride, void* srcv,
       }
     } else if (dstride == sizeof(T) && sstride == sizeof(T)) {
       memcpy(dst, src, n * sizeof(T));
+    } else if (sstride == 0) {
+      FillStrided<T>(dst, dstride, src, n);
     } else {
       for (npy_intp i = 0; i < n; i++) {
         memcpy(dst + dstride * i, src + sstride * i, sizeof(T));

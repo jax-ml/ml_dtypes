@@ -27,10 +27,112 @@ limitations under the License.
 #include "Eigen/Core"
 #include "ml_dtypes/_src/numpy.h"
 
+#if defined(__GNUC__) || defined(__clang__)
+#define ML_DTYPES_ALWAYS_INLINE __attribute__((always_inline)) inline
+#else
+#define ML_DTYPES_ALWAYS_INLINE inline
+#endif
+
+// Clang's `#pragma clang loop` turns failed optimization hints into
+// `-Wpass-failed` warnings (errors under `-Werror`). Skip the hints in
+// non-optimized, size-optimized (`-Os`), and sanitizer builds.
+#if defined(__clang__) && defined(__OPTIMIZE__) &&                \
+    !defined(__OPTIMIZE_SIZE__) && !defined(ADDRESS_SANITIZER) && \
+    !defined(MEMORY_SANITIZER) && !defined(THREAD_SANITIZER) &&   \
+    !defined(UNDEFINED_BEHAVIOR_SANITIZER) && !defined(HWADDRESS_SANITIZER)
+#define ML_DTYPES_HAS_CLANG_LOOP_PRAGMAS 1
+#else
+#define ML_DTYPES_HAS_CLANG_LOOP_PRAGMAS 0
+#endif
+
 namespace ml_dtypes {
 
 using half = Eigen::half;
 using bfloat16 = Eigen::bfloat16;
+
+// Runtime-dispatched SIMD targets in priority order:
+//   X(Name, TargetAttr, VecBytes, Scalable, ProbeExpr)
+inline bool InitCpuDispatch() {
+#if defined(__GNUC__) && !defined(__clang__) && defined(__x86_64__)
+  __builtin_cpu_init();
+#endif
+  return true;
+}
+#define ML_DTYPES_CPU_SUPPORTS(feature) \
+  (::ml_dtypes::InitCpuDispatch() && __builtin_cpu_supports(feature))
+
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+#define ML_DTYPES_DISPATCH_TARGETS(X)                                \
+  X(Avx512, "avx512f", 64, false, ML_DTYPES_CPU_SUPPORTS("avx512f")) \
+  X(Avx2, "avx2", 32, false, ML_DTYPES_CPU_SUPPORTS("avx2"))
+#elif defined(__aarch64__) && defined(__clang__) && !defined(__APPLE__) && \
+    __clang_major__ >= 19
+#define ML_DTYPES_DISPATCH_TARGETS(X) \
+  X(Sve, "+sve", 16, true, ML_DTYPES_CPU_SUPPORTS("sve"))
+#else
+#define ML_DTYPES_DISPATCH_TARGETS(X)
+#endif
+
+#if ML_DTYPES_HAS_CLANG_LOOP_PRAGMAS
+#define ML_DTYPES_PRAGMA(x) _Pragma(#x)
+#define ML_DTYPES_VECTORIZE_WIDTH(width) \
+  ML_DTYPES_PRAGMA(clang loop vectorize_width(width))
+#define ML_DTYPES_VECTORIZE_WIDTH_SCALABLE(width) \
+  ML_DTYPES_PRAGMA(clang loop vectorize_width(width, scalable))
+#else
+#define ML_DTYPES_VECTORIZE_WIDTH(width)
+#define ML_DTYPES_VECTORIZE_WIDTH_SCALABLE(width)
+#endif
+
+#if ML_DTYPES_HAS_CLANG_LOOP_PRAGMAS
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wpass-failed"
+#endif
+// Selects and caches a function pointer to the highest-priority SIMD target
+// supported by the current CPU. `Kernel` must provide:
+//   template <int kVecBytes, bool kScalable>
+//   ML_DTYPES_ALWAYS_INLINE static Ret Run(Args...);
+template <typename Kernel, typename Sig>
+struct SimdDispatch;
+
+template <typename Kernel, typename Ret, typename... Args>
+struct SimdDispatch<Kernel, Ret(Args...)> {
+  using Fn = Ret (*)(Args...);
+
+  static Ret RunDefault(Args... args) {
+    return Kernel::template Run<0, false>(args...);
+  }
+
+#define ML_DTYPES_DEFINE_SIMD_RUNNER(Name, TargetAttr, VecBytes, Scalable, \
+                                     Probe)                                \
+  __attribute__((target(TargetAttr), noinline)) static Ret Run##Name(      \
+      Args... args) {                                                      \
+    return Kernel::template Run<VecBytes, Scalable>(args...);              \
+  }
+  ML_DTYPES_DISPATCH_TARGETS(ML_DTYPES_DEFINE_SIMD_RUNNER)
+#undef ML_DTYPES_DEFINE_SIMD_RUNNER
+
+  static Fn Select() {
+    static const Fn kFn = []() -> Fn {
+#define ML_DTYPES_TRY_SIMD_TARGET(Name, TargetAttr, VecBytes, Scalable, Probe) \
+  if (Probe) {                                                                 \
+    return &Run##Name;                                                         \
+  }
+      ML_DTYPES_DISPATCH_TARGETS(ML_DTYPES_TRY_SIMD_TARGET)
+#undef ML_DTYPES_TRY_SIMD_TARGET
+      return &RunDefault;
+    }();
+    return kFn;
+  }
+};
+#if ML_DTYPES_HAS_CLANG_LOOP_PRAGMAS
+#pragma clang diagnostic pop
+#endif
+
+template <typename Kernel, typename Sig>
+inline auto SelectSimdFn() -> typename SimdDispatch<Kernel, Sig>::Fn {
+  return SimdDispatch<Kernel, Sig>::Select();
+}
 
 inline void ByteSwap16(void* value) {
   char* p = reinterpret_cast<char*>(value);
