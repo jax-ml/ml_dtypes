@@ -42,52 +42,120 @@ __all__ = [
     "imag",
 ]
 
+import typing as _typing
+
 from ml_dtypes._finfo import finfo
 from ml_dtypes._iinfo import iinfo
-from ml_dtypes._ml_dtypes_ext import bcomplex32
-from ml_dtypes._ml_dtypes_ext import bfloat16
-from ml_dtypes._ml_dtypes_ext import complex32
-from ml_dtypes._ml_dtypes_ext import float4_e2m1fn
-from ml_dtypes._ml_dtypes_ext import float6_e2m3fn
-from ml_dtypes._ml_dtypes_ext import float6_e3m2fn
-from ml_dtypes._ml_dtypes_ext import float8_e3m4
-from ml_dtypes._ml_dtypes_ext import float8_e4m3
-from ml_dtypes._ml_dtypes_ext import float8_e4m3b11fnuz
-from ml_dtypes._ml_dtypes_ext import float8_e4m3fn
-from ml_dtypes._ml_dtypes_ext import float8_e4m3fnuz
-from ml_dtypes._ml_dtypes_ext import float8_e5m2
-from ml_dtypes._ml_dtypes_ext import float8_e5m2fnuz
-from ml_dtypes._ml_dtypes_ext import float8_e5m3fnu
-from ml_dtypes._ml_dtypes_ext import float8_e8m0fnu
-from ml_dtypes._ml_dtypes_ext import int1
-from ml_dtypes._ml_dtypes_ext import int2
-from ml_dtypes._ml_dtypes_ext import int4
-from ml_dtypes._ml_dtypes_ext import uint1
-from ml_dtypes._ml_dtypes_ext import uint2
-from ml_dtypes._ml_dtypes_ext import uint4
 import numpy as _np
 
-bfloat16: type[_np.generic]
-float4_e2m1fn: type[_np.generic]
-float6_e2m3fn: type[_np.generic]
-float6_e3m2fn: type[_np.generic]
-float8_e3m4: type[_np.generic]
-float8_e4m3: type[_np.generic]
-float8_e4m3b11fnuz: type[_np.generic]
-float8_e4m3fn: type[_np.generic]
-float8_e4m3fnuz: type[_np.generic]
-float8_e5m2: type[_np.generic]
-float8_e5m2fnuz: type[_np.generic]
-float8_e5m3fnu: type[_np.generic]
-float8_e8m0fnu: type[_np.generic]
-int1: type[_np.generic]
-int2: type[_np.generic]
-int4: type[_np.generic]
-uint1: type[_np.generic]
-uint2: type[_np.generic]
-uint4: type[_np.generic]
-bcomplex32: type[_np.generic]
-complex32: type[_np.generic]
+if _typing.TYPE_CHECKING:
+  _T = _typing.TypeVar("_T", bound="_MlDtype")
+
+  # np.generic.__new__, and __init__ in older NumPy versions, are marked
+  # @abstractmethod in NumPy's type stubs, so overriding them here ensures the
+  # scalar subclasses are treated as concrete (instantiable) classes by type
+  # checkers.
+  # TODO(jakevdp, hawkinsp): make these scalar types inherit from np.floating,
+  # np.integer, etc. once the C extension types do.
+  class _MlDtype(_np.generic):
+
+    def __init__(self, /, *args: _typing.Any, **kwargs: _typing.Any) -> None:
+      ...
+
+    def __new__(
+        cls: type[_T], /, *args: _typing.Any, **kwargs: _typing.Any
+    ) -> _T:
+      ...
+
+  # pylint: disable=invalid-name
+  class bcomplex32(_MlDtype):
+    ...
+
+  class bfloat16(_MlDtype):
+    ...
+
+  class complex32(_MlDtype):
+    ...
+
+  class float4_e2m1fn(_MlDtype):
+    ...
+
+  class float6_e2m3fn(_MlDtype):
+    ...
+
+  class float6_e3m2fn(_MlDtype):
+    ...
+
+  class float8_e3m4(_MlDtype):
+    ...
+
+  class float8_e4m3(_MlDtype):
+    ...
+
+  class float8_e4m3b11fnuz(_MlDtype):
+    ...
+
+  class float8_e4m3fn(_MlDtype):
+    ...
+
+  class float8_e4m3fnuz(_MlDtype):
+    ...
+
+  class float8_e5m2(_MlDtype):
+    ...
+
+  class float8_e5m2fnuz(_MlDtype):
+    ...
+
+  class float8_e5m3fnu(_MlDtype):
+    ...
+
+  class float8_e8m0fnu(_MlDtype):
+    ...
+
+  class int1(_MlDtype):
+    ...
+
+  class int2(_MlDtype):
+    ...
+
+  class int4(_MlDtype):
+    ...
+
+  class uint1(_MlDtype):
+    ...
+
+  class uint2(_MlDtype):
+    ...
+
+  class uint4(_MlDtype):
+    ...
+
+  # pylint: enable=invalid-name
+else:
+  # pylint: disable=g-import-not-at-top
+  from ml_dtypes._ml_dtypes_ext import bcomplex32
+  from ml_dtypes._ml_dtypes_ext import bfloat16
+  from ml_dtypes._ml_dtypes_ext import complex32
+  from ml_dtypes._ml_dtypes_ext import float4_e2m1fn
+  from ml_dtypes._ml_dtypes_ext import float6_e2m3fn
+  from ml_dtypes._ml_dtypes_ext import float6_e3m2fn
+  from ml_dtypes._ml_dtypes_ext import float8_e3m4
+  from ml_dtypes._ml_dtypes_ext import float8_e4m3
+  from ml_dtypes._ml_dtypes_ext import float8_e4m3b11fnuz
+  from ml_dtypes._ml_dtypes_ext import float8_e4m3fn
+  from ml_dtypes._ml_dtypes_ext import float8_e4m3fnuz
+  from ml_dtypes._ml_dtypes_ext import float8_e5m2
+  from ml_dtypes._ml_dtypes_ext import float8_e5m2fnuz
+  from ml_dtypes._ml_dtypes_ext import float8_e5m3fnu
+  from ml_dtypes._ml_dtypes_ext import float8_e8m0fnu
+  from ml_dtypes._ml_dtypes_ext import int1
+  from ml_dtypes._ml_dtypes_ext import int2
+  from ml_dtypes._ml_dtypes_ext import int4
+  from ml_dtypes._ml_dtypes_ext import uint1
+  from ml_dtypes._ml_dtypes_ext import uint2
+  from ml_dtypes._ml_dtypes_ext import uint4
+  # pylint: enable=g-import-not-at-top
 
 bcomplex32.__doc__ = (
     "A 4-byte complex number composed of two bfloat16 values.\n\n"
