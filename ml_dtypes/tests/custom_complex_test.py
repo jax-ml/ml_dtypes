@@ -14,12 +14,14 @@
 
 """Test cases for custom complex types."""
 
+import numbers
 import operator
 import pickle
 import sys
 
 import ml_dtypes
 import numpy as np
+from numpy import ma
 import pytest
 
 
@@ -880,3 +882,65 @@ def test_multi_axis_reduction_and_byteswap(sctype):
   res_swapped = x_swapped + x
   assert res_swapped.dtype == np.dtype(sctype)
   np.testing.assert_array_equal(res_swapped, x + x)
+
+
+@pytest.mark.skipif(
+    np.lib.NumpyVersion(np.__version__) < "2.5.0",
+    reason="complex32 inherits from np.complexfloating on NumPy >= 2.5.",
+)
+def test_complex32_inheritance_and_numpy_apis():
+  assert issubclass(ml_dtypes.complex32, np.complexfloating)
+  assert issubclass(ml_dtypes.complex32, np.inexact)
+  assert issubclass(ml_dtypes.complex32, np.number)
+  assert np.issubdtype(ml_dtypes.complex32, np.complexfloating)
+  assert np.issubdtype(np.dtype(ml_dtypes.complex32), np.complexfloating)
+  assert np.issubdtype(np.dtype(ml_dtypes.complex32), np.inexact)
+  assert isinstance(ml_dtypes.complex32(1 + 2j), np.complexfloating)
+  assert isinstance(ml_dtypes.complex32(1 + 2j), numbers.Complex)
+
+  x = np.array([1 + 0j, 2 + 3j, np.nan + 0j], dtype=ml_dtypes.complex32)
+  assert np.iscomplexobj(x)
+  assert not np.isrealobj(x)
+  np.testing.assert_array_equal(np.iscomplex(x[:2]), [False, True])
+  np.testing.assert_array_equal(np.isreal(x[:2]), [True, False])
+
+  # Array printing and dtype repr.
+  assert np.dtype(ml_dtypes.complex32).name == "complex32"
+  assert repr(np.dtype(ml_dtypes.complex32)) == "dtype(complex32)"
+  _ = str(x)
+  _ = repr(x)
+
+  # NumPy functions that branch on complexfloating / inexact.
+  np.testing.assert_allclose(
+      np.angle(x[:2]), np.angle(x[:2].astype(np.complex64)), rtol=1e-2
+  )
+  np.testing.assert_array_equal(
+      np.nan_to_num(x, nan=0.0),
+      np.array([1 + 0j, 2 + 3j, 0 + 0j], dtype=ml_dtypes.complex32),
+  )
+  real_arr = np.array([1 + 0j, 2 + 0j], dtype=ml_dtypes.complex32)
+  ric = np.real_if_close(real_arr)
+  assert ric.dtype == np.float16
+  np.testing.assert_array_equal(ric, np.array([1.0, 2.0], dtype=np.float16))
+
+  # Masked arrays, nanfunctions, digitize, finfo, reductions.
+  mx = ma.masked_array(x[:2], mask=[False, True])
+  assert mx.dtype == np.dtype(ml_dtypes.complex32)
+  assert np.finfo(ml_dtypes.complex32).dtype == np.float16
+  np.testing.assert_allclose(
+      np.nansum(x), np.nansum(x.astype(np.complex64)), rtol=1e-2
+  )
+  np.testing.assert_allclose(
+      np.nanmean(x), np.nanmean(x.astype(np.complex64)), rtol=1e-2
+  )
+  np.testing.assert_allclose(
+      np.nanvar(x), np.nanvar(x.astype(np.complex64)), rtol=1e-2
+  )
+  with pytest.raises(TypeError):
+    np.digitize(x[:2], [0, 1, 2])
+  _ = np.mean(x[:2])
+  _ = np.var(x[:2])
+  _ = np.std(x[:2])
+  _ = np.allclose(x[:2], x[:2])
+  _ = np.linalg.norm(x[:2])
+  _ = np.fft.fft(x[:2])

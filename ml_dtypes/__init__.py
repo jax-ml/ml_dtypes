@@ -74,7 +74,7 @@ if _typing.TYPE_CHECKING:
   class bfloat16(_MlDtype):
     ...
 
-  class complex32(_MlDtype):
+  class complex32(_np.complexfloating[_typing.Any, _typing.Any]):
     ...
 
   class float4_e2m1fn(_MlDtype):
