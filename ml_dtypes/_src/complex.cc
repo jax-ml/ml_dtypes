@@ -1138,11 +1138,17 @@ static PyArray_DTypeMeta* NPyCustomComplex_CommonDType(
 
 template <typename T>
 bool RegisterComplexDtype(PyObject* numpy) {
-  // TODO(jakevdp): it would be better to inherit from PyNumberArrType or
-  // PyFloatingArrType, but this breaks some assumptions made by NumPy, because
-  // dtype.kind='V' is then interpreted as a 'void' type in some contexts.
+  // On NumPy >= 2.5 (NPY_2_5_API_VERSION == 0x16), complex32 has kind='c',
+  // built-in float16 components, and registered real/imag hooks, so it can
+  // inherit from np.complexfloating. Older NumPy versions and bcomplex32
+  // (kind='V', custom bfloat16 components) remain direct subclasses of
+  // np.generic.
+  PyTypeObject* base_type =
+      (std::is_same_v<T, complex32> && PyArray_RUNTIME_VERSION >= 0x16)
+          ? &PyComplexFloatingArrType_Type
+          : &PyGenericArrType_Type;
   Safe_PyObjectPtr bases(
-      PyTuple_Pack(1, reinterpret_cast<PyObject*>(&PyGenericArrType_Type)));
+      PyTuple_Pack(1, reinterpret_cast<PyObject*>(base_type)));
   PyObject* type =
       PyType_FromSpecWithBases(&CustomComplexType<T>::type_spec, bases.get());
   if (!type) {

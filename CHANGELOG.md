@@ -23,6 +23,8 @@ To release a new version (e.g. from `1.0.0` -> `2.0.0`):
 
 ## [Unreleased]
 
+* `ml_dtypes.complex32` now inherits from `np.complexfloating` on NumPy 2.5+
+  (and in type stubs).
 * Speed up casts between `bfloat16`, 8-bit and smaller float types, sub-byte
   integers, and standard NumPy float and integer types.
 
