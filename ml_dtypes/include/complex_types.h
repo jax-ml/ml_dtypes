@@ -42,7 +42,7 @@ struct bcomplex32 : std::complex<Eigen::bfloat16> {
 
   bcomplex32(const Eigen::bfloat16& r) : bcomplex32(r, Eigen::bfloat16{0}) {}
 
-  template <typename T>
+  template <typename T, std::enable_if_t<!is_complex_v<T>, int> = 0>
   explicit bcomplex32(const T& r)
       : bcomplex32(Eigen::bfloat16{r}, Eigen::bfloat16{0}) {}
 
@@ -59,7 +59,7 @@ struct bcomplex32 : std::complex<Eigen::bfloat16> {
                                Eigen::bfloat16{imag()}};
   }
 
-  operator bool() const { return real() != 0 || imag() != 0; }
+  explicit operator bool() const { return real() != 0 || imag() != 0; }
 
   bcomplex32 operator+(const bcomplex32& other) const {
     return bcomplex32(std::complex<float>(*this) + std::complex<float>(other));
@@ -112,7 +112,7 @@ struct complex32 : std::complex<Eigen::half> {
 
   complex32(const Eigen::half& r) : complex32(r, Eigen::half{0}) {}
 
-  template <typename T>
+  template <typename T, std::enable_if_t<!is_complex_v<T>, int> = 0>
   explicit complex32(const T& r) : complex32(Eigen::half{r}, Eigen::half{0}) {}
 
   template <typename T>
@@ -127,7 +127,7 @@ struct complex32 : std::complex<Eigen::half> {
     return std::complex<float>{real(), imag()};
   }
 
-  operator bool() const { return real() != 0 || imag() != 0; }
+  explicit operator bool() const { return real() != 0 || imag() != 0; }
 
   complex32 operator+(const complex32& other) const {
     return complex32(std::complex<float>(*this) + std::complex<float>(other));

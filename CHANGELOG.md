@@ -23,6 +23,10 @@ To release a new version (e.g. from `1.0.0` -> `2.0.0`):
 
 ## [Unreleased]
 
+* `complex32`/`bcomplex32`'s `operator bool()` is now `explicit`, removing
+  implicit conversions to `bool` and arithmetic types.
+* Their generic single-argument constructors are constrained so
+  `std::complex<T>` and carrier arguments use component-wise construction.
 * `ml_dtypes.complex32` now inherits from `np.complexfloating` on NumPy 2.5+
   (and in type stubs).
 * Speed up casts between `bfloat16`, 8-bit and smaller float types, sub-byte
