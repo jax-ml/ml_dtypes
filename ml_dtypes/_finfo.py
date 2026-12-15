@@ -389,7 +389,7 @@ class finfo(np.finfo):  # pylint: disable=invalid-name,missing-class-docstring
       return "%6.2e" % float(f)
 
     tiny = float.fromhex("0x1p-6")  # 1/64 min normal
-    resolution = 0.1
+    resolution = 1.0
     eps = float.fromhex("0x1p-3")  # 1/8
     epsneg = float.fromhex("0x1p-4")  # 1/16
     max_ = float.fromhex("0x1.Ep7")  # 240 max normal
@@ -408,7 +408,7 @@ class finfo(np.finfo):  # pylint: disable=invalid-name,missing-class-docstring
     obj.iexp = obj.nexp
     obj.maxexp = 8
     obj.minexp = -6
-    obj.precision = 1
+    obj.precision = 0
     obj.resolution = float8_e4m3(resolution)
     # pylint: disable=protected-access
     obj._machar = _Float8E4m3MachArLike()
@@ -434,7 +434,7 @@ class finfo(np.finfo):  # pylint: disable=invalid-name,missing-class-docstring
       return "%6.2e" % float(f)
 
     tiny = float.fromhex("0x1p-10")
-    resolution = 0.1
+    resolution = 1.0
     eps = float.fromhex("0x1p-3")
     epsneg = float.fromhex("0x1p-4")
     max_ = float.fromhex("0x1.Ep4")
@@ -453,7 +453,7 @@ class finfo(np.finfo):  # pylint: disable=invalid-name,missing-class-docstring
     obj.iexp = obj.nexp
     obj.maxexp = 5
     obj.minexp = -10
-    obj.precision = 1
+    obj.precision = 0
     obj.resolution = float8_e4m3b11fnuz(resolution)
     # pylint: disable=protected-access
     obj._machar = _Float8E4m3b11fnuzMachArLike()
@@ -479,7 +479,7 @@ class finfo(np.finfo):  # pylint: disable=invalid-name,missing-class-docstring
       return "%6.2e" % float(f)
 
     tiny = float.fromhex("0x1p-6")
-    resolution = 0.1
+    resolution = 1.0
     eps = float.fromhex("0x1p-3")
     epsneg = float.fromhex("0x1p-4")
     max_ = float.fromhex("0x1.Cp8")
@@ -498,7 +498,7 @@ class finfo(np.finfo):  # pylint: disable=invalid-name,missing-class-docstring
     obj.iexp = obj.nexp
     obj.maxexp = 9
     obj.minexp = -6
-    obj.precision = 1
+    obj.precision = 0
     obj.resolution = float8_e4m3fn(resolution)
     # pylint: disable=protected-access
     obj._machar = _Float8E4m3fnMachArLike()
@@ -524,7 +524,7 @@ class finfo(np.finfo):  # pylint: disable=invalid-name,missing-class-docstring
       return "%6.2e" % float(f)
 
     tiny = float.fromhex("0x1p-7")
-    resolution = 0.1
+    resolution = 1.0
     eps = float.fromhex("0x1p-3")
     epsneg = float.fromhex("0x1p-4")
     max_ = float.fromhex("0x1.Ep7")
@@ -543,7 +543,7 @@ class finfo(np.finfo):  # pylint: disable=invalid-name,missing-class-docstring
     obj.iexp = obj.nexp
     obj.maxexp = 8
     obj.minexp = -7
-    obj.precision = 1
+    obj.precision = 0
     obj.resolution = float8_e4m3fnuz(resolution)
     # pylint: disable=protected-access
     obj._machar = _Float8E4m3fnuzMachArLike()
@@ -569,7 +569,7 @@ class finfo(np.finfo):  # pylint: disable=invalid-name,missing-class-docstring
       return "%6.2e" % float(f)
 
     tiny = float.fromhex("0x1p-14")
-    resolution = 0.1
+    resolution = 1.0
     eps = float.fromhex("0x1p-2")
     epsneg = float.fromhex("0x1p-3")
     max_ = float.fromhex("0x1.Cp15")
@@ -588,7 +588,7 @@ class finfo(np.finfo):  # pylint: disable=invalid-name,missing-class-docstring
     obj.iexp = obj.nexp
     obj.maxexp = 16
     obj.minexp = -14
-    obj.precision = 1
+    obj.precision = 0
     obj.resolution = float8_e5m2(resolution)
     # pylint: disable=protected-access
     obj._machar = _Float8E5m2MachArLike()
@@ -614,7 +614,7 @@ class finfo(np.finfo):  # pylint: disable=invalid-name,missing-class-docstring
       return "%6.2e" % float(f)
 
     tiny = float.fromhex("0x1p-15")
-    resolution = 0.1
+    resolution = 1.0
     eps = float.fromhex("0x1p-2")
     epsneg = float.fromhex("0x1p-3")
     max_ = float.fromhex("0x1.Cp15")
@@ -633,7 +633,7 @@ class finfo(np.finfo):  # pylint: disable=invalid-name,missing-class-docstring
     obj.iexp = obj.nexp
     obj.maxexp = 16
     obj.minexp = -15
-    obj.precision = 1
+    obj.precision = 0
     obj.resolution = float8_e5m2fnuz(resolution)
     # pylint: disable=protected-access
     obj._machar = _Float8E5m2fnuzMachArLike()
@@ -659,7 +659,7 @@ class finfo(np.finfo):  # pylint: disable=invalid-name,missing-class-docstring
       return "%6.2e" % float(f)
 
     tiny = float.fromhex("0x1p-14")
-    resolution = 0.1
+    resolution = 1.0
     eps = float.fromhex("0x1p-3")
     epsneg = float.fromhex("0x1p-4")
     max_ = float.fromhex("0x1.Cp16")
@@ -678,7 +678,7 @@ class finfo(np.finfo):  # pylint: disable=invalid-name,missing-class-docstring
     obj.iexp = obj.nexp
     obj.maxexp = 17
     obj.minexp = -14
-    obj.precision = 1
+    obj.precision = 0
     obj.resolution = float8_e5m3fnu(resolution)
     # pylint: disable=protected-access
     obj._machar = _Float8E5m3fnuMachArLike()
@@ -704,7 +704,7 @@ class finfo(np.finfo):  # pylint: disable=invalid-name,missing-class-docstring
       return "%6.2e" % float(f)
 
     tiny = float.fromhex("0x1p-127")
-    resolution = 0.1
+    resolution = 1.0
     eps = float.fromhex("0x1p+0")
     epsneg = float.fromhex("0x1p-1")
     max_ = float.fromhex("0x1p+127")
@@ -723,7 +723,7 @@ class finfo(np.finfo):  # pylint: disable=invalid-name,missing-class-docstring
     obj.iexp = obj.nexp
     obj.maxexp = 128
     obj.minexp = -127
-    obj.precision = 1
+    obj.precision = 0
     obj.resolution = float8_e8m0fnu(resolution)
     # pylint: disable=protected-access
     obj._machar = _Float8E8m0fnuMachArLike()

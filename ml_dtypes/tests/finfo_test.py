@@ -149,6 +149,8 @@ class FinfoTest(parameterized.TestCase):
     self.assertEqual(info.tiny, info.smallest_normal)
 
     # Identities according to the documentation:
+    # Match std::numeric_limits<T>::digits10 for binary floating-point types.
+    self.assertEqual(info.precision, int(np.floor(info.nmant * np.log10(2))))
     np.testing.assert_allclose(info.resolution, make_val(10**-info.precision))
     self.assertEqual(info.epsneg, make_val(2**info.negep))
     self.assertEqual(info.eps, make_val(2**info.machep))
