@@ -102,11 +102,7 @@ bool CastToIntN(PyObject* arg, T* output) {
     *output = PyIntN_Value_Unchecked<T>(arg);
     return true;
   }
-  if (PyFloat_Check(arg)) {
-    double d = PyFloat_AsDouble(arg);
-    if (PyErr_Occurred()) {
-      return false;
-    }
+  auto double_conversion = [&](double d) -> bool {
     if (std::isnan(d)) {
       PyErr_SetString(PyExc_ValueError, "cannot convert float NaN to integer");
       return false;
@@ -124,6 +120,13 @@ bool CastToIntN(PyObject* arg, T* output) {
     }
     *output = T(d);
     return true;
+  };
+  if (PyFloat_Check(arg)) {
+    double d = PyFloat_AsDouble(arg);
+    if (PyErr_Occurred()) {
+      return false;
+    }
+    return double_conversion(d);
   }
   if (PyLong_Check(arg)) {
     long l = PyLong_AsLong(arg);  // NOLINT
@@ -169,6 +172,17 @@ bool CastToIntN(PyObject* arg, T* output) {
     using ld = long double;
     return floating_conversion(ld{});
   }
+  // Strings are parsed by the constructor.
+  if (PyArray_IsScalar(arg, Generic) && !PyArray_IsScalar(arg, Flexible)) {
+    // The remaining numeric scalars are np.bool_, complex numbers and the other
+    // ml_dtypes types. A double represents all of their real values exactly,
+    // except for np.clongdouble.
+    double d;
+    if (!ReadNumpyScalar(arg, NPY_DOUBLE, &d)) {
+      return false;
+    }
+    return double_conversion(d);
+  }
   return false;
 }
 
@@ -203,12 +217,13 @@ PyObject* PyIntN_tp_new(PyTypeObject* type, PyObject* args, PyObject* kwds) {
       return arg;
     }
   } else if (PyUnicode_Check(arg) || PyBytes_Check(arg)) {
-    // Parse float from string, then cast to T.
-    PyObject* f = PyLong_FromUnicodeObject(arg, /*base=*/0);
-    if (PyErr_Occurred()) {
+    // Parse int from string, then cast to T.
+    Safe_PyObjectPtr i = make_safe(PyObject_CallFunction(
+        reinterpret_cast<PyObject*>(&PyLong_Type), "Oi", arg, /*base=*/0));
+    if (i == nullptr) {
       return nullptr;
     }
-    if (CastToIntN<T>(f, &value)) {
+    if (CastToIntN<T>(i.get(), &value)) {
       return PyIntN_FromValue<T>(value).release();
     }
   }
