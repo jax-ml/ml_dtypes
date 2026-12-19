@@ -55,7 +55,14 @@ def ignore_warning(**kw):
 
 
 # Tests for the Python scalar type
-@multi_threaded(num_workers=3)
+@multi_threaded(
+    num_workers=3,
+    skip_tests=[
+        # warnings.catch_warnings is not thread-safe
+        "testConstructFromComplex",
+        "testConstructFromCLongDoubleBelowInteger",
+    ],
+)
 class ScalarTest(parameterized.TestCase):
 
   @parameterized.product(scalar_type=INTN_TYPES)
@@ -226,6 +233,99 @@ class ScalarTest(parameterized.TestCase):
       np.array(np.nan).astype(scalar_type)
       np.array(np.inf).astype(scalar_type)
       np.array(1e10).astype(scalar_type)
+
+  @parameterized.product(
+      scalar_type=INTN_TYPES,
+      other_type=INTN_TYPES + [ml_dtypes.bfloat16, ml_dtypes.float8_e4m3fn],
+  )
+  def testConstructFromOtherScalarTypes(self, scalar_type, other_type):
+    low, high = min(VALUES[scalar_type]), max(VALUES[scalar_type])
+    for v in VALUES.get(other_type, range(-2, 4)):
+      other = other_type(v)
+      if low <= v <= high:
+        out = scalar_type(other)
+        self.assertIsInstance(out, scalar_type)
+        self.assertEqual(out, scalar_type(v))
+      else:
+        with self.assertRaisesRegex(OverflowError, scalar_type.__name__):
+          scalar_type(other)
+
+  @parameterized.product(scalar_type=INTN_TYPES)
+  def testConstructFromBool(self, scalar_type):
+    self.assertEqual(scalar_type(np.False_), scalar_type(0))
+    if max(VALUES[scalar_type]) >= 1:
+      self.assertEqual(scalar_type(np.True_), scalar_type(1))
+    else:
+      with self.assertRaises(OverflowError):
+        scalar_type(np.True_)
+
+  @parameterized.product(scalar_type=INTN_TYPES)
+  def testConstructFromCustomFloat(self, scalar_type):
+    # Same behavior as for other floats.
+    bfloat16 = ml_dtypes.bfloat16
+    low, high = min(VALUES[scalar_type]), max(VALUES[scalar_type])
+    self.assertEqual(scalar_type(bfloat16(low - 0.5)), scalar_type(low))
+    self.assertEqual(scalar_type(bfloat16(high + 0.5)), scalar_type(high))
+    with self.assertRaises(ValueError):
+      scalar_type(bfloat16(np.nan))
+    with self.assertRaises(OverflowError):
+      scalar_type(bfloat16(np.inf))
+
+  @parameterized.product(
+      scalar_type=INTN_TYPES,
+      complex_type=[
+          np.complex64,
+          np.complex128,
+          np.clongdouble,
+          ml_dtypes.complex32,
+      ],
+  )
+  def testConstructFromComplex(self, scalar_type, complex_type):
+    for v in VALUES[scalar_type]:
+      with self.assertWarns(np.exceptions.ComplexWarning):
+        out = scalar_type(complex_type(v + 2j))
+      self.assertEqual(out, scalar_type(v))
+
+  @parameterized.product(scalar_type=INTN_TYPES)
+  def testConstructFromCLongDoubleBelowInteger(self, scalar_type):
+    if np.finfo(np.longdouble).nmant <= np.finfo(np.float64).nmant:
+      self.skipTest("long double is not wider than double")
+    # Rounding these to double would give the next integer up.
+    low, high = min(VALUES[scalar_type]), max(VALUES[scalar_type])
+    for v in range(low + 1, high + 2):
+      below = np.nextafter(np.longdouble(v), np.longdouble(-np.inf))
+      with self.assertWarns(np.exceptions.ComplexWarning):
+        out = scalar_type(np.clongdouble(below + 1j))
+      self.assertEqual(out, scalar_type(v - 1 if v > 0 else v))
+
+  @parameterized.product(scalar_type=INTN_TYPES)
+  def testConstructFromTimeScalars(self, scalar_type):
+    # Values with an integer unit convert, as for np.int8 and bfloat16.
+    high = max(VALUES[scalar_type])
+    self.assertEqual(scalar_type(np.datetime64(high, "ns")), scalar_type(high))
+    self.assertEqual(scalar_type(np.timedelta64(high, "s")), scalar_type(high))
+
+  @parameterized.product(
+      scalar_type=INTN_TYPES,
+      value=[1 + 0j, np.void(b"\x01"), np.datetime64("2020-01-01")],
+  )
+  def testConstructFromUnsupportedType(self, scalar_type, value):
+    with self.assertRaises(TypeError):
+      scalar_type(value)
+
+  @parameterized.product(
+      scalar_type=INTN_TYPES, string_type=[str, np.str_, bytes, np.bytes_]
+  )
+  def testConstructFromString(self, scalar_type, string_type):
+    def make(s):
+      return string_type(s.encode() if issubclass(string_type, bytes) else s)
+
+    for v in VALUES[scalar_type]:
+      self.assertEqual(scalar_type(make(str(v))), scalar_type(v))
+      self.assertEqual(scalar_type(make(hex(v))), scalar_type(v))
+    for bad in ("", "not a number", "1.5"):
+      with self.assertRaises(ValueError):
+        scalar_type(make(bad))
 
   @parameterized.product(
       scalar_type=INTN_TYPES,
