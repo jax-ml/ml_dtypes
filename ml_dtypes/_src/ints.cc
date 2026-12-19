@@ -190,11 +190,12 @@ bool CastToIntN(PyObject* arg, T* output) {
   // constructor parses strings itself.
   if (PyArray_IsScalar(arg, Generic) && !PyArray_IsScalar(arg, Flexible)) {
     // The remaining scalars are np.bool_, the other complex types, the other
-    // ml_dtypes types, and np.datetime64 and np.timedelta64. A double
-    // represents all of their real values exactly. NumPy's conversion to
-    // double decides which datetime64 and timedelta64 values are accepted:
-    // values with an integer unit convert, as for bfloat16 and np.int8, while
-    // NaT and values with a date unit raise a TypeError, as for bfloat16.
+    // ml_dtypes types and np.datetime64 (np.timedelta64 is an integer scalar,
+    // handled above). A double represents all of their real values exactly.
+    // NumPy's conversion to double decides which datetime64 values are
+    // accepted: values with an integer unit convert, as for bfloat16 and
+    // np.int8, while NaT and values with a date unit raise a TypeError, as for
+    // bfloat16.
     double d;
     if (!ReadNumpyScalar(arg, NPY_DOUBLE, &d)) {
       return false;
