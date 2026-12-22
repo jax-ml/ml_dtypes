@@ -18,6 +18,7 @@ limitations under the License.
 #include <Python.h>
 
 #include <cmath>
+#include <complex>
 #include <cstdint>
 #include <cstring>
 #include <limits>
@@ -102,11 +103,9 @@ bool CastToIntN(PyObject* arg, T* output) {
     *output = PyIntN_Value_Unchecked<T>(arg);
     return true;
   }
-  if (PyFloat_Check(arg)) {
-    double d = PyFloat_AsDouble(arg);
-    if (PyErr_Occurred()) {
-      return false;
-    }
+  // Converts a real floating-point value (double or long double).
+  auto real_conversion = [&](auto d) -> bool {
+    using F = decltype(d);
     if (std::isnan(d)) {
       PyErr_SetString(PyExc_ValueError, "cannot convert float NaN to integer");
       return false;
@@ -117,13 +116,19 @@ bool CastToIntN(PyObject* arg, T* output) {
       return false;
     }
     d = std::trunc(d);
-    if (d < static_cast<double>(T::lowest()) ||
-        d > static_cast<double>(T::highest())) {
+    if (d < static_cast<F>(T::lowest()) || d > static_cast<F>(T::highest())) {
       SetOutOfRangeError<T>();
       return false;
     }
-    *output = T(d);
+    *output = T(static_cast<double>(d));
     return true;
+  };
+  if (PyFloat_Check(arg)) {
+    double d = PyFloat_AsDouble(arg);
+    if (PyErr_Occurred()) {
+      return false;
+    }
+    return real_conversion(d);
   }
   if (PyLong_Check(arg)) {
     long l = PyLong_AsLong(arg);  // NOLINT
@@ -169,6 +174,34 @@ bool CastToIntN(PyObject* arg, T* output) {
     using ld = long double;
     return floating_conversion(ld{});
   }
+  if (PyArray_IsScalar(arg, CLongDouble)) {
+    // Read at full width, so values just below an integer are not rounded up
+    // where long double is wider than double.
+    if (GiveComplexWarning() < 0) {
+      return false;
+    }
+    std::complex<long double> value;
+    if (!ReadNumpyScalar(arg, NPY_CLONGDOUBLE, &value)) {
+      return false;
+    }
+    return real_conversion(value.real());
+  }
+  // Strings (np.str_, np.bytes_) and np.void are flexible scalars; the
+  // constructor parses strings itself.
+  if (PyArray_IsScalar(arg, Generic) && !PyArray_IsScalar(arg, Flexible)) {
+    // The remaining scalars are np.bool_, the other complex types, the other
+    // ml_dtypes types and np.datetime64 (np.timedelta64 is an integer scalar,
+    // handled above). A double represents all of their real values exactly.
+    // NumPy's conversion to double decides which datetime64 values are
+    // accepted: values with an integer unit convert, as for bfloat16 and
+    // np.int8, while NaT and values with a date unit raise a TypeError, as for
+    // bfloat16.
+    double d;
+    if (!ReadNumpyScalar(arg, NPY_DOUBLE, &d)) {
+      return false;
+    }
+    return real_conversion(d);
+  }
   return false;
 }
 
@@ -194,6 +227,8 @@ PyObject* PyIntN_tp_new(PyTypeObject* type, PyObject* args, PyObject* kwds) {
     return arg;
   } else if (CastToIntN<T>(arg, &value)) {
     return PyIntN_FromValue<T>(value).release();
+  } else if (PyErr_Occurred()) {
+    return nullptr;
   } else if (PyArray_Check(arg)) {
     PyArrayObject* arr = reinterpret_cast<PyArrayObject*>(arg);
     if (PyArray_TYPE(arr) != CustomIntType<T>::Dtype()) {
@@ -203,12 +238,13 @@ PyObject* PyIntN_tp_new(PyTypeObject* type, PyObject* args, PyObject* kwds) {
       return arg;
     }
   } else if (PyUnicode_Check(arg) || PyBytes_Check(arg)) {
-    // Parse float from string, then cast to T.
-    PyObject* f = PyLong_FromUnicodeObject(arg, /*base=*/0);
-    if (PyErr_Occurred()) {
+    // Parse int from string, then cast to T.
+    Safe_PyObjectPtr i = make_safe(PyObject_CallFunction(
+        reinterpret_cast<PyObject*>(&PyLong_Type), "Oi", arg, /*base=*/0));
+    if (i == nullptr) {
       return nullptr;
     }
-    if (CastToIntN<T>(f, &value)) {
+    if (CastToIntN<T>(i.get(), &value)) {
       return PyIntN_FromValue<T>(value).release();
     }
   }

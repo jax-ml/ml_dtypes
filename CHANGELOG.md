@@ -29,6 +29,9 @@ To release a new version (e.g. from `1.0.0` -> `2.0.0`):
   (and in type stubs).
 * Speed up casts between `bfloat16`, 8-bit and smaller float types, sub-byte
   integers, and standard NumPy float and integer types.
+* `intN` and `uintN` types can now be constructed from `bytes`, `np.bool_`,
+  NumPy and `ml_dtypes` complex scalars and scalars of the other `ml_dtypes`
+  types.
 
 ## [0.7.0] - 2026-11-16
 
