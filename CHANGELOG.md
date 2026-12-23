@@ -32,6 +32,7 @@ To release a new version (e.g. from `1.0.0` -> `2.0.0`):
 * `intN` and `uintN` types can now be constructed from `bytes`, `np.bool_`,
   NumPy and `ml_dtypes` complex scalars and scalars of the other `ml_dtypes`
   types.
+* Support `argmax` and `argmin` for `complex32` and `bcomplex32`.
 
 ## [0.7.0] - 2026-11-16
 
