@@ -794,3 +794,52 @@ def test_ufunc_promoters_with_forced_dtype_and_stringdtype():
     _ = s + n
   with pytest.raises(TypeError):
     _ = s * n
+
+
+@pytest.mark.parametrize("dtype", [u1, u2, u4])
+@pytest.mark.parametrize(
+    "ufunc", [np.square, np.absolute, np.positive, np.sign, np.conjugate]
+)
+def test_unsigned_intn_unary_ufuncs_widen_to_uint8(ufunc, dtype):
+  wide = np.arange(ml_dtypes.iinfo(dtype).max + 1, dtype=np.uint8)
+  result = ufunc(wide.astype(dtype))
+  assert result.dtype == np.uint8
+  np.testing.assert_array_equal(result, ufunc(wide))
+
+
+@pytest.mark.parametrize("dtype", [u1, u2, u4])
+@pytest.mark.parametrize(
+    "ufunc",
+    [
+        np.left_shift,
+        np.right_shift,
+        np.bitwise_and,
+        np.bitwise_or,
+        np.bitwise_xor,
+        np.gcd,
+        np.lcm,
+    ],
+)
+def test_unsigned_intn_binary_ufuncs_widen_to_uint8(ufunc, dtype):
+  wide = np.arange(ml_dtypes.iinfo(dtype).max + 1, dtype=np.uint8)
+  narrow = wide.astype(dtype)
+  expected = ufunc.outer(wide, wide)
+  for rhs in (narrow, wide):
+    result = ufunc.outer(narrow, rhs)
+    assert result.dtype == np.uint8
+    np.testing.assert_array_equal(result, expected)
+  result = ufunc(narrow, 1)
+  assert result.dtype == np.uint8
+  np.testing.assert_array_equal(result, ufunc(wide, 1))
+
+
+def test_unsigned_intn_power_and_matmul_are_not_negative():
+  x = np.array([0, 1, 9, 12, 15], dtype=u4)
+  for exponent in (2, 3):
+    result = x**exponent
+    assert result.dtype == np.uint8
+    np.testing.assert_array_equal(result, x.astype(np.uint8) ** exponent)
+  y = np.array([1, 0, 0, 0, 15], dtype=u4)
+  for result in (x @ y, np.vecdot(x, y)):
+    assert result.dtype == np.uint8
+    assert result == 225

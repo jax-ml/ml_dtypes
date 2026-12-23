@@ -32,6 +32,10 @@ To release a new version (e.g. from `1.0.0` -> `2.0.0`):
 * `intN` and `uintN` types can now be constructed from `bytes`, `np.bool_`,
   NumPy and `ml_dtypes` complex scalars and scalars of the other `ml_dtypes`
   types.
+* `np.square` (and `x**2`), `np.matmul`, `np.vecdot`, shifts, bitwise
+  operations, `np.gcd`, `np.lcm`, `np.absolute`, `np.positive`, `np.sign` and
+  `np.conjugate` on `uint1`, `uint2` and `uint4` arrays now return `uint8`
+  instead of `int8`, which could not hold every result.
 
 ## [0.7.0] - 2026-11-16
 

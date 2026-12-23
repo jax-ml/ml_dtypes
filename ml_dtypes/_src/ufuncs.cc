@@ -330,6 +330,24 @@ int LdexpPromoter(PyObject* /*ufunc*/, PyArray_DTypeMeta* const op_dtypes[],
   return 0;
 }
 
+// Unary counterpart of `kWidenIntN`.
+int WidenIntNUnaryPromoter(PyObject* /*ufunc*/,
+                           PyArray_DTypeMeta* const op_dtypes[],
+                           PyArray_DTypeMeta* const signature[],
+                           PyArray_DTypeMeta* new_op_dtypes[]) {
+  PyArray_DTypeMeta* input = signature[0];
+  if (input == nullptr) {
+    // Match NumPy: a requested output DType is also the computation DType.
+    input =
+        signature[1] != nullptr ? signature[1] : WidenIntNDType(op_dtypes[0]);
+  }
+  Py_INCREF(input);
+  new_op_dtypes[0] = input;
+  Py_XINCREF(op_dtypes[1]);
+  new_op_dtypes[1] = op_dtypes[1];
+  return 0;
+}
+
 bool AddPromoterPair(PyObject* ufunc_obj, int nargs, PyArray_DTypeMeta* dt0,
                      PyArray_DTypeMeta* dt1, PyObject* capsule) {
   Safe_PyObjectPtr dtype_tuple = make_safe(PyTuple_New(nargs));
@@ -446,6 +464,85 @@ bool AddBinaryPromoters(PyObject* numpy, const char* name,
   return true;
 }
 
+std::array<PyArray_DTypeMeta*, 3> UnsignedIntNDTypes() {
+  return {DtypeTraits<uint1>::DTypeMeta(), DtypeTraits<uint2>::DTypeMeta(),
+          DtypeTraits<uint4>::DTypeMeta()};
+}
+
+// Registers `kWidenIntN` promoters for the integer input pairs of a binary
+// ufunc that involve an unsigned intN. Without them NumPy falls back to its
+// first safe loop, int8, which can't hold every uint8 result. Signed intN
+// already reach int8 that way.
+bool AddUnsignedIntNBinaryPromoters(PyObject* numpy, const char* name) {
+  Safe_PyObjectPtr ufunc_obj = make_safe(PyObject_GetAttrString(numpy, name));
+  if (!ufunc_obj) {
+    return false;
+  }
+  const int nargs = reinterpret_cast<PyUFuncObject*>(ufunc_obj.get())->nargs;
+  PyArrayMethod_PromoterFunction* promoter_fn =
+      &HomogeneousBinaryPromoter<PromoterKind::kWidenIntN>;
+  Safe_PyObjectPtr capsule = make_safe(PyCapsule_New(
+      reinterpret_cast<void*>(promoter_fn), "numpy._ufunc_promoter", nullptr));
+  if (!capsule) {
+    return false;
+  }
+
+  const std::array<PyArray_DTypeMeta*, 15> others = {
+      DtypeTraits<int1>::DTypeMeta(),
+      DtypeTraits<int2>::DTypeMeta(),
+      DtypeTraits<int4>::DTypeMeta(),
+      &PyArray_BoolDType,
+      &PyArray_ByteDType,
+      &PyArray_UByteDType,
+      &PyArray_ShortDType,
+      &PyArray_UShortDType,
+      &PyArray_IntDType,
+      &PyArray_UIntDType,
+      &PyArray_LongDType,
+      &PyArray_ULongDType,
+      &PyArray_LongLongDType,
+      &PyArray_ULongLongDType,
+      &PyArray_PyLongDType,
+  };
+  for (PyArray_DTypeMeta* dt : UnsignedIntNDTypes()) {
+    for (PyArray_DTypeMeta* other : UnsignedIntNDTypes()) {
+      if (!AddPromoterPair(ufunc_obj.get(), nargs, dt, other, capsule.get())) {
+        return false;
+      }
+    }
+    for (PyArray_DTypeMeta* other : others) {
+      if (!AddPromoterPair(ufunc_obj.get(), nargs, dt, other, capsule.get()) ||
+          !AddPromoterPair(ufunc_obj.get(), nargs, other, dt, capsule.get())) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+// Unary counterpart of `AddUnsignedIntNBinaryPromoters`.
+bool AddUnsignedIntNUnaryPromoters(PyObject* numpy, const char* name) {
+  Safe_PyObjectPtr ufunc_obj = make_safe(PyObject_GetAttrString(numpy, name));
+  if (!ufunc_obj) {
+    return false;
+  }
+  Safe_PyObjectPtr capsule =
+      make_safe(PyCapsule_New(reinterpret_cast<void*>(&WidenIntNUnaryPromoter),
+                              "numpy._ufunc_promoter", nullptr));
+  if (!capsule) {
+    return false;
+  }
+  for (PyArray_DTypeMeta* dt : UnsignedIntNDTypes()) {
+    Safe_PyObjectPtr dtypes =
+        make_safe(PyTuple_Pack(2, reinterpret_cast<PyObject*>(dt), Py_None));
+    if (!dtypes ||
+        PyUFunc_AddPromoter(ufunc_obj.get(), dtypes.get(), capsule.get()) < 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
 }  // namespace
 
 bool RegisterUFuncPromoters(PyObject* numpy) {
@@ -467,6 +564,25 @@ bool RegisterUFuncPromoters(PyObject* numpy) {
     if (!AddBinaryPromoters(
             numpy, name, &HomogeneousBinaryPromoter<PromoterKind::kWidenIntN>,
             /*include_intn_self=*/true)) {
+      return false;
+    }
+  }
+
+  constexpr const char* kUnsignedIntNBinaryUFuncs[] = {
+      "matmul",     "vecdot",      "left_shift", "right_shift", "bitwise_and",
+      "bitwise_or", "bitwise_xor", "gcd",        "lcm",
+  };
+  for (const char* name : kUnsignedIntNBinaryUFuncs) {
+    if (!AddUnsignedIntNBinaryPromoters(numpy, name)) {
+      return false;
+    }
+  }
+
+  constexpr const char* kUnsignedIntNUnaryUFuncs[] = {
+      "square", "absolute", "positive", "sign", "conjugate",
+  };
+  for (const char* name : kUnsignedIntNUnaryUFuncs) {
+    if (!AddUnsignedIntNUnaryPromoters(numpy, name)) {
       return false;
     }
   }
