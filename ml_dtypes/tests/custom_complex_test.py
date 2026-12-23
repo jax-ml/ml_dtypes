@@ -294,6 +294,44 @@ def test_argsort_nan_order(sctype, strided, complex_sort_values):
 
 
 @pytest.mark.parametrize("sctype", COMPLEX_SCTYPES)
+@pytest.mark.parametrize("func", [np.argmax, np.argmin])
+@pytest.mark.parametrize("strided", [False, True])
+def test_argmax_argmin(sctype, func, strided, complex_sort_values):
+  finite = [2 - 1j, -1 + 1j, 2 + 3j, -1 - 2j, 2 + 3j, -1 - 2j, 0j]
+  arrays = [
+      np.array(finite, dtype=np.complex64),
+      # The first value must win even if it is less extreme than zero.
+      np.array([-1 - 1j, -2 + 0j], dtype=np.complex64),
+      np.array([1 + 1j, 2 + 0j], dtype=np.complex64),
+      np.array([complex(-np.inf, -np.inf)], dtype=np.complex64),
+      np.array([complex(np.inf, np.inf)], dtype=np.complex64),
+      complex_sort_values[~np.isnan(complex_sort_values)],
+  ]
+  # Start at each value in turn, so that each NaN is the first one once.
+  arrays += [complex_sort_values[i:] for i in range(len(complex_sort_values))]
+  for expected in arrays:
+    x = expected.astype(sctype)
+    if strided:
+      x, expected = x[::-1], expected[::-1]
+    assert func(x) == func(expected)
+
+
+@pytest.mark.parametrize("sctype", COMPLEX_SCTYPES)
+@pytest.mark.parametrize("func", [np.argmax, np.argmin])
+@pytest.mark.parametrize("axis", [0, 1])
+def test_argmax_argmin_axis_and_byteswap(sctype, func, axis):
+  expected = np.array(
+      [[1 + 2j, 3 - 1j, 3 + 1j], [-1 + 0j, 3 + 1j, -1 - 5j]], dtype=np.complex64
+  )
+  x = expected.astype(sctype)
+  swapped = x.byteswap().view(x.dtype.newbyteorder())
+  np.testing.assert_array_equal(func(x, axis=axis), func(expected, axis=axis))
+  np.testing.assert_array_equal(
+      func(swapped, axis=axis), func(expected, axis=axis)
+  )
+
+
+@pytest.mark.parametrize("sctype", COMPLEX_SCTYPES)
 @pytest.mark.parametrize("side", ["left", "right"])
 def test_searchsorted_nan_order(sctype, side, complex_sort_values):
   ordered = np.sort(complex_sort_values)
