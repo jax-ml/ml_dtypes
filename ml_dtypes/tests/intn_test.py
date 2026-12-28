@@ -134,6 +134,17 @@ class ScalarTest(parameterized.TestCase):
     self.assertEqual(scalar_type(v).item(), v)
 
   @parameterized.product(scalar_type=INTN_TYPES)
+  def testIndex(self, scalar_type):
+    for v in VALUES[scalar_type]:
+      out = operator.index(scalar_type(v))
+      self.assertIs(type(out), int)
+      self.assertEqual(v, out)
+    zero = scalar_type(0)
+    self.assertEqual("abc"[zero], "a")
+    self.assertEqual(np.arange(1, 4)[zero], 1)
+    self.assertEqual(list(range(zero)), [])
+
+  @parameterized.product(scalar_type=INTN_TYPES)
   def testHash(self, scalar_type):
     for v in VALUES[scalar_type]:
       self.assertEqual(hash(v), hash(scalar_type(v)), msg=v)

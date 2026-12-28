@@ -67,6 +67,11 @@ if _typing.TYPE_CHECKING:
     ) -> _T:
       ...
 
+  class _MlIntDtype(_MlDtype):
+
+    def __index__(self) -> int:
+      ...
+
   # pylint: disable=invalid-name
   class bcomplex32(_MlDtype):
     ...
@@ -113,22 +118,22 @@ if _typing.TYPE_CHECKING:
   class float8_e8m0fnu(_MlDtype):
     ...
 
-  class int1(_MlDtype):
+  class int1(_MlIntDtype):
     ...
 
-  class int2(_MlDtype):
+  class int2(_MlIntDtype):
     ...
 
-  class int4(_MlDtype):
+  class int4(_MlIntDtype):
     ...
 
-  class uint1(_MlDtype):
+  class uint1(_MlIntDtype):
     ...
 
-  class uint2(_MlDtype):
+  class uint2(_MlIntDtype):
     ...
 
-  class uint4(_MlDtype):
+  class uint4(_MlIntDtype):
     ...
 
   # pylint: enable=invalid-name
