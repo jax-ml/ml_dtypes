@@ -448,6 +448,7 @@ PyType_Slot CustomIntType<T>::type_slots[] = {
     {Py_nb_negative, reinterpret_cast<void*>(PyIntN_nb_negative<T>)},
     {Py_nb_positive, reinterpret_cast<void*>(PyIntN_nb_positive<T>)},
     {Py_nb_int, reinterpret_cast<void*>(PyIntN_nb_int<T>)},
+    {Py_nb_index, reinterpret_cast<void*>(PyIntN_nb_int<T>)},
     {Py_nb_float, reinterpret_cast<void*>(PyIntN_nb_float<T>)},
     {Py_nb_floor_divide, reinterpret_cast<void*>(PyIntN_nb_floor_divide<T>)},
     {0, nullptr},
