@@ -530,6 +530,16 @@ int CastLoop(PyArrayMethod_Context* /*context*/, char* const data[],
       } else {
         out = static_cast<bool>(static_cast<float>(in));
       }
+    } else if constexpr (std::is_same_v<From, half> &&
+                         std::is_same_v<To, float8_e5m2>) {
+      // The direct conversion retains a NaN payload bit. NumPy array casts
+      // through float produce a canonical quiet NaN with the input sign.
+      if (Eigen::numext::isnan(in)) {
+        constexpr To nan = std::numeric_limits<To>::quiet_NaN();
+        out = std::signbit(NarrowToFloat(in)) ? -nan : nan;
+      } else {
+        out = static_cast<To>(in);
+      }
     } else if constexpr (std::is_same_v<To, half>) {
       out = FloatToHalf(NarrowToFloat(in), overflow);
     } else if constexpr (std::is_same_v<To, complex32>) {
