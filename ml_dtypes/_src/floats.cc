@@ -24,6 +24,7 @@ limitations under the License.
 #include <cmath>
 #include <complex>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <sstream>
@@ -631,9 +632,40 @@ int NPyCustomFloat_CompareFunc(const void* v1, const void* v2, void* arr) {
 }
 
 template <typename T>
+constexpr bool kFiniteOnly = std::numeric_limits<T>::is_bounded &&
+                             !std::numeric_limits<T>::has_infinity &&
+                             !std::numeric_limits<T>::has_quiet_NaN &&
+                             !std::numeric_limits<T>::has_signaling_NaN;
+
+// Finite-only formats can stop at the first occurrence of the endpoint.
+template <typename T, typename Better>
+int FiniteArgExtremum(const T* data, npy_intp n, npy_intp* index, T endpoint,
+                      Better better) {
+  if (n <= 0) return 0;
+  T best = data[0];
+  npy_intp best_index = 0;
+  if (best != endpoint) {
+    for (npy_intp i = 1; i < n; ++i) {
+      const T value = data[i];
+      if (better(value, best)) {
+        best = value;
+        best_index = i;
+        if (best == endpoint) break;
+      }
+    }
+  }
+  *index = best_index;
+  return 0;
+}
+
+template <typename T>
 int NPyCustomFloat_ArgMaxFunc(void* data, npy_intp n, npy_intp* max_ind,
                               void* arr) {
   const T* bdata = reinterpret_cast<const T*>(data);
+  if constexpr (kFiniteOnly<T>) {
+    return FiniteArgExtremum(bdata, n, max_ind, std::numeric_limits<T>::max(),
+                             std::greater<T>());
+  }
   // Start with a max_val of NaN, this results in the first iteration preferring
   // bdata[0].
   float max_val = std::numeric_limits<float>::quiet_NaN();
@@ -655,6 +687,10 @@ template <typename T>
 int NPyCustomFloat_ArgMinFunc(void* data, npy_intp n, npy_intp* min_ind,
                               void* arr) {
   const T* bdata = reinterpret_cast<const T*>(data);
+  if constexpr (kFiniteOnly<T>) {
+    return FiniteArgExtremum(bdata, n, min_ind,
+                             std::numeric_limits<T>::lowest(), std::less<T>());
+  }
   float min_val = std::numeric_limits<float>::quiet_NaN();
   // Start with a min_val of NaN, this results in the first iteration preferring
   // bdata[0].
