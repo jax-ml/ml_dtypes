@@ -866,6 +866,34 @@ void NPyCustomComplex_DotFunc(void* ip1, npy_intp is1, void* ip2, npy_intp is2,
   *out = static_cast<T>(acc);
 }
 
+// Finds the first extremum of `n` contiguous values. Like NumPy, orders the
+// values lexicographically and returns the first value with a NaN component if
+// there is one.
+template <typename T, bool kIsMax>
+int NPyCustomComplex_ArgExtremumFunc(void* data, npy_intp n, npy_intp* ind,
+                                     void* arr) {
+  const T* bdata = reinterpret_cast<const T*>(data);
+  float best_real = 0.0f;
+  float best_imag = 0.0f;
+  for (npy_intp i = 0; i < n; ++i) {
+    const float real = static_cast<float>(bdata[i].real());
+    const float imag = static_cast<float>(bdata[i].imag());
+    if (Eigen::numext::isnan(real) || Eigen::numext::isnan(imag)) {
+      *ind = i;
+      break;
+    }
+    const bool is_better =
+        kIsMax ? real > best_real || (real == best_real && imag > best_imag)
+               : real < best_real || (real == best_real && imag < best_imag);
+    if (i == 0 || is_better) {
+      best_real = real;
+      best_imag = imag;
+      *ind = i;
+    }
+  }
+  return 0;
+}
+
 template <typename T>
 bool RegisterComplexUFuncs(PyObject* numpy) {
   bool ok =
@@ -1175,8 +1203,8 @@ bool RegisterComplexDtype(PyObject* numpy) {
   arr_funcs.nonzero = NPyCustomComplex_NonZero<T>;
   arr_funcs.fill = NPyCustomComplex_Fill<T>;
   arr_funcs.dotfunc = NPyCustomComplex_DotFunc<T>;
-  arr_funcs.argmax = nullptr;
-  arr_funcs.argmin = nullptr;
+  arr_funcs.argmax = NPyCustomComplex_ArgExtremumFunc<T, /*kIsMax=*/true>;
+  arr_funcs.argmin = NPyCustomComplex_ArgExtremumFunc<T, /*kIsMax=*/false>;
 
   PyArray_DescrProto descr_proto = GetCustomComplexDescrProto<T>();
   Py_SET_TYPE(&descr_proto, &PyArrayDescr_Type);

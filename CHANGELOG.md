@@ -34,6 +34,7 @@ To release a new version (e.g. from `1.0.0` -> `2.0.0`):
   types.
 * `intN` and `uintN` scalars now implement `__index__`, so they can be used as
   sequence indices, slice bounds and `range` arguments.
+* Support `argmax` and `argmin` for `complex32` and `bcomplex32`.
 
 ## [0.7.0] - 2026-11-16
 
